@@ -406,7 +406,10 @@
       <Config>
         <Option Name="DesignMode" Val="RTL"/>
         <Option Name="TopModule" Val="RS5_FPGA_Platform"/>
-        <Option Name="TopAutoSet" Val="TRUE"/>
+        <Option Name="VerilogDir" Val="$PPRDIR/../../rtl"/>
+        <Option Name="VerilogDir" Val="$PPRDIR/../../rtl/aes"/>
+        <Option Name="VerilogDir" Val="$PPRDIR/../../rtl/vector"/>
+        <Option Name="VerilogDir" Val="$PPRDIR/../../RingBuffer/rtl"/>
       </Config>
     </FileSet>
     <FileSet Name="constrs_1" Type="Constrs" RelSrcDir="$PSRCDIR/constrs_1" RelGenDir="$PGENDIR/constrs_1">
