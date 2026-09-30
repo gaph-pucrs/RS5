@@ -396,7 +396,7 @@
           <Attr Name="UsedIn" Val="simulation"/>
         </FileInfo>
       </File>
-      <File Path="$PPRDIR/../RS5_FPGA_Platform_SUME.sv">
+      <File Path="$PPRDIR/RS5_FPGA_Platform_SUME.sv">
         <FileInfo>
           <Attr Name="UsedIn" Val="synthesis"/>
           <Attr Name="UsedIn" Val="implementation"/>
