@@ -59,28 +59,36 @@ if {[catch {
 
 set targets [get_hw_targets]
 
-
 if {[llength $targets] == 0} {
-    fail "No hardware targets found."
+    error "No hardware targets found."
 }
 
+if {[llength $targets] == 1} {
+    set target [lindex $targets 0]
+} else {
+    if {![info exists ::env(HW_TARGET)] || $::env(HW_TARGET) eq ""} {
+        puts "Available hardware targets:"
+        foreach t $targets {
+            puts "  $t"
+        }
 
-puts "Available hardware targets:"
+        error "Multiple hardware targets found. Set HW_TARGET to select one."
+    }
 
-foreach target $targets {
-    puts "  $target"
+    set matches [get_hw_targets "*$::env(HW_TARGET)*"]
+
+    if {[llength $matches] == 0} {
+        error "No hardware target matches HW_TARGET='$::env(HW_TARGET)'."
+    }
+
+    if {[llength $matches] > 1} {
+        error "HW_TARGET='$::env(HW_TARGET)' matches more than one hardware target."
+    }
+
+    set target [lindex $matches 0]
 }
 
-
-# Use first available target
-set target [lindex $targets 0]
-
-
-puts ""
-puts "Opening hardware target:"
-puts "  $target"
-
-
+current_hw_target $target
 open_hw_target $target
 
 

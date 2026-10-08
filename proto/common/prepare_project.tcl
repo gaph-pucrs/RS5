@@ -162,6 +162,31 @@ puts "============================================================"
 
 open_project $project_xpr
 
+##################################################################
+# MEMORY INITIALIZATION FILE
+##################################################################
+
+set project_dir [file dirname $project_xpr]
+set mem_coe [file normalize [file join $project_dir memimage.coe]]
+
+if {![file exists $mem_coe]} {
+    fail "Memory initialization file not found: $mem_coe"
+}
+
+# Remove previous memimage.coe references from the project
+set mem_refs [get_files -quiet -of_objects [get_filesets sources_1] *memimage.coe]
+
+foreach mem_ref $mem_refs {
+    puts "Removing previous memory reference: $mem_ref"
+    remove_files -fileset sources_1 $mem_ref
+}
+
+# Add the memimage.coe belonging to this platform
+puts "Adding memory initialization file: $mem_coe"
+add_files -norecurse -fileset sources_1 $mem_coe
+
+##################################################################
+
 set actual_part [get_property PART [current_project]]
 
 if {$actual_part ne $expected_part} {

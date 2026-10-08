@@ -230,7 +230,9 @@ proc generate_ip_products {ip_name ip force_reset_run} {
 
     reset_bad_ooc_run $ip_name $force_reset_run
 
-    catch {validate_ip $ip}
+    if {[catch {validate_ip $ip} err]} {
+         fail "IP '$ip_name' failed validation: $err"
+    }
 }
 
 proc warn_unexpected_ips {expected_ips} {

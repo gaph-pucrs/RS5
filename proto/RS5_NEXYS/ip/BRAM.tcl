@@ -22,7 +22,7 @@ if { [string first $scripts_vivado_version $current_vivado_version] == -1 } {
 
 set list_projs [get_projects -quiet]
 if { $list_projs eq "" } {
-  create_project RS5 RS5_SUME -part xc7vx690tffg1761-3
+  create_project RS5 RS5 -part xc7a100tcsg324-1
   set_property target_language Verilog [current_project]
   set_property simulator_language Mixed [current_project]
 }
@@ -57,14 +57,33 @@ if { $bCheckIPsPassed != 1 } {
 }
 
 ##################################################################
+# RELATIVE PATHS
+##################################################################
+
+# Directory where this Tcl script is located
+set script_dir [file dirname [file normalize [info script]]]
+
+# memimage.coe is located in its respective platform folder
+set coe_file [file normalize [file join $script_dir .. memimage.coe]]
+
+if {![file exists $coe_file]} {
+  error "Memory initialization file not found: $coe_file"
+}
+
+##################################################################
 # CREATE IP BRAM
 ##################################################################
 
-set BRAM [create_ip -name blk_mem_gen -vendor xilinx.com -library ip -version 8.4 -module_name BRAM]
+set BRAM [create_ip \
+  -name blk_mem_gen \
+  -vendor xilinx.com \
+  -library ip \
+  -version 8.4 \
+  -module_name BRAM]
 
 # User Parameters
 set_property -dict [list \
-  CONFIG.Coe_File {/home/bruno.elkfury/Documents/RS5_para_push/RS5/proto/memimage.coe} \
+  CONFIG.Coe_File $coe_file \
   CONFIG.Enable_32bit_Address {true} \
   CONFIG.Enable_B {Use_ENB_Pin} \
   CONFIG.Fill_Remaining_Memory_Locations {false} \
