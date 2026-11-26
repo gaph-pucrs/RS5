@@ -75,6 +75,7 @@ module vectorUnit
     logic        widening_instruction;
     logic        widening_multiply;
     logic        integer_extension;
+    logic        narrowing_instruction;
     logic        widening_reduction;
     logic        whole_reg_load_store;
     logic        whole_reg_instruction;
@@ -151,6 +152,10 @@ module vectorUnit
     assign widening_instruction   = widening_multiply || (vector_operation_i inside {VWADDU, VWADD, VWSUBU, VWSUB,
                                                                                       VWADDU_W, VWADD_W, VWSUBU_W, VWSUB_W});
     assign integer_extension      = (vector_operation_i inside {VZEXT, VSEXT});
+    /* Narrowing: vs2 has EEW = 2*SEW and EMUL = 2*LMUL; the lanes compute at */
+    /* 2*SEW over the source registers, and the low half of each element   */
+    /* is written to one half of the destination register                  */
+    assign narrowing_instruction  = (vector_operation_i inside {VNSRL, VNSRA});
     assign widening_accumulate    = (vector_operation_i inside {VWMACCU, VWMACC, VWMACCSU, VWMACCUS});
     /* The widening sum reductions extend vs2 and reduce it at 2*SEW */
     assign widening_reduction     = (vector_operation_i inside {VWREDSUMU, VWREDSUM});
@@ -194,7 +199,7 @@ module vectorUnit
             else
                 ext_sel = EXT_VF4;
         end
-        else if ((widening_instruction && !widening_multiply) || widening_reduction)
+        else if ((widening_instruction && !widening_multiply) || widening_reduction || narrowing_instruction)
             ext_sel = EXT_VF2;
         else
             ext_sel = EXT_NONE;
@@ -332,6 +337,13 @@ module vectorUnit
         else if (vctrl.src2_wide) begin
             vs2_regs = vd_regs;
         end
+        /* Narrowing: EMUL = 2*LMUL, one register when LMUL < 1 */
+        else if (narrowing_instruction) begin
+            if (lmul_ge1)
+                vs2_regs = {lmul_regs, 1'b0};
+            else
+                vs2_regs = 5'd1;
+        end
     end
 
     /* Compares write one mask register, which may only overlap the lowest-numbered */
@@ -365,6 +377,15 @@ module vectorUnit
             if (!vctrl.src2_wide && widening_overlap(rd, vd_regs, rs2, {1'b0, lmul_regs}, lmul_ge1))
                                                              arith_illegal = 1'b1;
             if (vs1_is_vector && widening_overlap(rd, vd_regs, rs1, {1'b0, lmul_regs}, lmul_ge1))
+                                                             arith_illegal = 1'b1;
+        end
+
+        /* Narrowing: EEW = 2*SEW and EMUL = 2*LMUL of vs2 must be legal; vd may */
+        /* overlap vs2 only in its lowest-numbered part                         */
+        if (narrowing_instruction) begin
+            if (vsew != EW8 && vsew != EW16)                 arith_illegal = 1'b1;
+            if (vlmul == LMUL_8)                             arith_illegal = 1'b1;
+            if (rd != rs2 && groups_overlap(rd, vd_regs, rs2, vs2_regs))
                                                              arith_illegal = 1'b1;
         end
 
@@ -501,7 +522,7 @@ module vectorUnit
 //////////////////////////////////////////////////////////////////////////////
 
     always_comb begin
-        if (widening_instruction || widening_reduction) begin
+        if (widening_instruction || widening_reduction || narrowing_instruction) begin
             unique case (vsew)
                 EW8:
                     vsew_effective = EW16;
@@ -541,7 +562,7 @@ module vectorUnit
         else if (mask_load_store) begin
             vlmul_effective = LMUL_1;
         end
-        else if (widening_instruction || widening_reduction) begin
+        else if (widening_instruction || widening_reduction || narrowing_instruction) begin
             unique case (vlmul)
                 LMUL_1:
                     vlmul_effective = LMUL_2;
@@ -659,10 +680,14 @@ module vectorUnit
         endcase
     end
 
-    /* The 2*SEW vs2 of vwadd.w* and vwsub.w* is read with the destination */
+    /* The 2*SEW vs2 of vwadd.w*, vwsub.w* and the narrowing shifts is read */
+    /* register by register and not extended                               */
+    logic vs2_wide;
+    assign vs2_wide = vctrl.src2_wide || narrowing_instruction;
+
     logic [3:0] src2_reg_offset;
     always_comb begin
-        if (vctrl.src2_wide)
+        if (vs2_wide)
             src2_reg_offset = cycle_count;
         else
             src2_reg_offset = src_reg_offset;
@@ -719,9 +744,13 @@ module vectorUnit
             vd_addr_r <= '0;
         end
         else if (!should_stall && (!hold || hold_widening)) begin
-            vd_addr   <= (reduction_instruction || mask_instruction)
-                        ? rd
-                        : rd + cycle_count_vd;
+            if (reduction_instruction || mask_instruction)
+                vd_addr <= rd;
+            /* Narrowing: two source registers per destination register */
+            else if (narrowing_instruction)
+                vd_addr <= rd + (cycle_count_vd >> 1);
+            else
+                vd_addr <= rd + cycle_count_vd;
             vd_addr_r <= vd_addr;
         end
     end
@@ -760,6 +789,21 @@ module vectorUnit
             end
             else if (whole_reg_instruction || mask_instruction) begin
                 write_enable <= '1;
+            end
+            /* Narrowing: the elements of source register cycle_count_r go to */
+            /* half cycle_count_r[0] of the destination register, SEW each    */
+            else if (narrowing_instruction) begin
+                write_enable <= '0;
+                if (vsew_effective == EW16) begin
+                    for (int i = 0; i < VLENB/2; i++)
+                        write_enable[(cycle_count_r[0] * (VLENB/2)) + i]
+                            <= (vm_effective || mask_sew16[cycle_count_r][i]) && (i < vl_write);
+                end
+                else begin
+                    for (int i = 0; i < VLENB/4; i++)
+                        write_enable[(cycle_count_r[0] * (VLENB/2)) + (2*i)+:2]
+                            <= {2{(vm_effective || mask_sew32[cycle_count_r][i]) && (i < vl_write)}};
+                end
             end
             else begin
                 unique case (vsew_effective)
@@ -832,8 +876,8 @@ module vectorUnit
 
     always_comb begin
         // unsigned
-        if (vector_operation_i inside {VSRL, VSLL, VSRA}) begin
-            unique case (vsew)
+        if (vector_operation_i inside {VSRL, VSLL, VSRA, VNSRL, VNSRA}) begin
+            unique case (vsew_effective)
                 EW8:     imm_replicated = {(VLENB  ){ 3'h0, rs1}};
                 EW16:    imm_replicated = {(VLENB/2){11'h0, rs1}};
                 default: imm_replicated = {(VLENB/4){27'h0, rs1}};
@@ -860,7 +904,7 @@ module vectorUnit
 
     /* vs2 of vwadd.w* and vwsub.w* is not extended, and neither is vs1[0] */
     /* of vwredsum, which already has EEW = 2*SEW                          */
-    assign vs2_ext_sel = vctrl.src2_wide   ? EXT_NONE : vctrl.ext_sel;
+    assign vs2_ext_sel = vs2_wide           ? EXT_NONE : vctrl.ext_sel;
     assign vs1_ext_sel = widening_reduction ? EXT_NONE : vctrl.ext_sel;
 
     vectorExtend #(
@@ -1063,15 +1107,21 @@ module vectorUnit
 
     logic   op_vload_r;
     logic   mask_instruction_r;
+    logic   narrowing_instruction_r;
+    vew_e   vsew_effective_r;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
-            op_vload_r         <= 1'b0;
-            mask_instruction_r <= '0;
+            op_vload_r              <= 1'b0;
+            mask_instruction_r      <= '0;
+            narrowing_instruction_r <= 1'b0;
+            vsew_effective_r        <= EW8;
         end
         else if (!should_stall) begin
-            op_vload_r         <= op_vload;
-            mask_instruction_r <= mask_instruction;
+            op_vload_r              <= op_vload;
+            mask_instruction_r      <= mask_instruction;
+            narrowing_instruction_r <= narrowing_instruction;
+            vsew_effective_r        <= vsew_effective;
         end
     end
 
@@ -1102,11 +1152,30 @@ module vectorUnit
     assign compare_active = compare_body & (compare_vm_r ? '1 : (compare_v0_copy_r ? third_operand : v0_mask));
     assign result_compare = (third_operand & ~compare_active) | (result_alu_mask & compare_active);
 
+    /* The narrowing shifts write the low half of each 2*SEW result: packed */
+    /* in VLEN/2 bits, in both halves of the result, and the write enable   */
+    /* selects the half of the destination register                         */
+    logic [(VLEN/2)-1:0] result_narrow;
+
+    always_comb begin
+        result_narrow = '0;
+        if (vsew_effective_r == EW16) begin
+            for (int i = 0; i < VLENB/2; i++)
+                result_narrow[(8*i)+:8] = result_alu[(16*i)+:8];
+        end
+        else begin
+            for (int i = 0; i < VLENB/4; i++)
+                result_narrow[(16*i)+:16] = result_alu[(32*i)+:16];
+        end
+    end
+
     always_comb begin
         if (op_vload_r)
             result = result_lsu;
         else if (mask_instruction_r)
             result = result_compare;
+        else if (narrowing_instruction_r)
+            result = {result_narrow, result_narrow};
         else
             result = result_alu;
     end

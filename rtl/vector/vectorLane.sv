@@ -669,8 +669,8 @@ module vectorLane
                 VOR:               result_o[(32*cycle)+:32] <= result_or;
                 VXOR:              result_o[(32*cycle)+:32] <= result_xor;
                 VSLL:              result_o[(32*cycle)+:32] <= result_sll;
-                VSRL:              result_o[(32*cycle)+:32] <= result_srl;
-                VSRA:              result_o[(32*cycle)+:32] <= result_sra;
+                VSRL, VNSRL:       result_o[(32*cycle)+:32] <= result_srl;
+                VSRA, VNSRA:       result_o[(32*cycle)+:32] <= result_sra;
                 VMIN:              result_o[(32*cycle)+:32] <= result_min;
                 VMINU:             result_o[(32*cycle)+:32] <= result_minu;
                 VMAX:              result_o[(32*cycle)+:32] <= result_max;

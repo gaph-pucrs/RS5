@@ -246,7 +246,7 @@ package RS5_pkg;
         VWREDSUMU, VWREDSUM,
         // Add/subtract with carry (VCarryEnable)
         VADC, VMADC, VSBC, VMSBC,
-        // Narrowing shift (VNarrowEnable)
+        // Narrowing shift
         VNSRL, VNSRA,
         // Fixed point (VFixedPointEnable)
         VSADDU, VSADD, VSSUBU, VSSUB, VAADDU, VAADD, VASUBU, VASUB,

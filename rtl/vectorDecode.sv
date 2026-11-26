@@ -179,6 +179,9 @@ module vectorDecode
             6'b100111:     opi = '{vmvr_legal ? VMVR : VNOP, F_I};
             6'b101000:     opi = '{VSRL,   F_VXI};
             6'b101001:     opi = '{VSRA,   F_VXI};
+            /* Narrowing shifts: .wv, .wx and .wi */
+            6'b101100:     opi = '{VNSRL,  F_VXI};
+            6'b101101:     opi = '{VNSRA,  F_VXI};
             /* The widening sum reductions only exist as .vs (OPIVV) */
             6'b110000:     opi = '{VWREDSUMU, F_V};
             6'b110001:     opi = '{VWREDSUM,  F_V};

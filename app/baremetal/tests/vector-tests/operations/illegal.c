@@ -259,6 +259,32 @@ void TEST_CASE2(void) {
   VSET(16, e8, mf2);
   EXPECT_ILLEGAL(221, 0xf6432257); // vwmacc.vv v4, v6, v4 (overlap, source EMUL < 1)
   EXPECT_LEGAL(222, 0xf6532257); // vwmacc.vv v4, v6, v5
+
+  // Narrowing shifts: vs2 has EEW = 2*SEW and EMUL = 2*LMUL
+  VSET(16, e8, m1);
+  EXPECT_LEGAL(223, 0xb2818257); // vnsrl.wv v4, v8, v3
+  EXPECT_LEGAL(224, 0xb685c257); // vnsra.wx v4, v8, a1
+  EXPECT_LEGAL(225, 0xb28fb257); // vnsrl.wi v4, v8, 31
+  EXPECT_LEGAL(226, 0xb280b457); // vnsrl.wi v8, v8, 1 (vd = lowest-numbered part of vs2)
+  EXPECT_ILLEGAL(227, 0xb280b4d7); // vnsrl.wi v9, v8, 1 (vd over the highest-numbered part of vs2)
+  EXPECT_ILLEGAL(228, 0xb6918257); // vnsra.wv v4, v9, v3 (vs2 not aligned to 2*LMUL)
+  EXPECT_LEGAL(229, 0xb2820257); // vnsrl.wv v4, v8, v4 (vd = vs1, same EEW)
+  EXPECT_ILLEGAL(230, 0xb0818057); // vnsrl.wv v0, v8, v3, v0.t (vd = v0)
+  EXPECT_LEGAL(231, 0xb0818257); // vnsrl.wv v4, v8, v3, v0.t
+  VSET(16, e8, m2);
+  EXPECT_ILLEGAL(232, 0xb28201d7); // vnsrl.wv v3, v8, v4 (vd not aligned to LMUL)
+  EXPECT_LEGAL(233, 0xb2820457); // vnsrl.wv v8, v8, v4 (vd = lowest-numbered part of vs2)
+  EXPECT_ILLEGAL(234, 0xb2820557); // vnsrl.wv v10, v8, v4 (vd over the highest-numbered part of vs2)
+  EXPECT_ILLEGAL(235, 0xb665c257); // vnsra.wx v4, v6, a1 (vs2 not aligned to 2*LMUL)
+  EXPECT_ILLEGAL(236, 0xb2818257); // vnsrl.wv v4, v8, v3 (vs1 not aligned to LMUL)
+  VSET(16, e8, m8);
+  EXPECT_ILLEGAL(237, 0xb300b457); // vnsrl.wi v8, v16, 1 (narrowing with LMUL = 8)
+  VSET(16, e32, m1);
+  EXPECT_ILLEGAL(238, 0xb6818257); // vnsra.wv v4, v8, v3 (narrowing with SEW = 32)
+  EXPECT_ILLEGAL(239, 0xb281b257); // vnsrl.wi v4, v8, 3 (narrowing with SEW = 32)
+  VSET(16, e8, mf2);
+  EXPECT_LEGAL(240, 0xb240b257); // vnsrl.wi v4, v4, 1 (source EMUL = 1, vd = vs2)
+  EXPECT_LEGAL(241, 0xb250b257); // vnsrl.wi v4, v5, 1 (source EMUL = 1: any vs2)
 }
 
 int main(void) {
