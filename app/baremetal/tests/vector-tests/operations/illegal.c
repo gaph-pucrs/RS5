@@ -292,6 +292,17 @@ void TEST_CASE2(void) {
   EXPECT_ILLEGAL(245, 0x6421a0d7); // vmand.mm with vm = 0 (reserved)
   EXPECT_ILLEGAL(246, 0x7021a0d7); // vmorn.mm with vm = 0 (reserved)
   EXPECT_ILLEGAL(247, 0x7c21a0d7); // vmxnor.mm with vm = 0 (reserved)
+  VSET(16, e8, m1);
+  EXPECT_LEGAL(248, 0x5220a0d7); // vmsbf.m v1, v2
+  EXPECT_LEGAL(249, 0x5021a0d7); // vmsif.m v1, v2, v0.t
+  EXPECT_LEGAL(250, 0x52212057); // vmsof.m v0, v2 (vd = v0, unmasked)
+  EXPECT_ILLEGAL(251, 0x5220a157); // vmsbf.m v2, v2 (vd = vs2)
+  EXPECT_ILLEGAL(252, 0x5031a1d7); // vmsif.m v3, v3, v0.t (vd = vs2)
+  EXPECT_ILLEGAL(253, 0x52012057); // vmsof.m v0, v0 (vd = vs2)
+  EXPECT_ILLEGAL(254, 0x50212057); // vmsof.m v0, v2, v0.t (vd = v0, masked)
+  EXPECT_ILLEGAL(255, 0x522220d7); // VMUNARY0 with vs1 = 00100 (reserved)
+  VSET(16, e32, m8);
+  EXPECT_LEGAL(256, 0x5230a0d7); // vmsbf.m v1, v3 (LMUL ignored: any source)
 }
 
 int main(void) {

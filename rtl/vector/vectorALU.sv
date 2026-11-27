@@ -23,6 +23,7 @@ module vectorALU
     parameter bit VRedLogicEnable       = 1'b1,
     parameter bit VRedMinMaxEnable      = 1'b1,
     parameter bit VRedSumEnable         = 1'b1,
+    parameter bit VMaskBitsEnable       = 1'b1,
     parameter bit VMergeEnable          = 1'b1,
     parameter bit VCarryEnable          = 1'b1,
     parameter bit VDivEnable            = 1'b1,
@@ -46,6 +47,11 @@ module vectorALU
     input  logic [7:0][ VLENB   -1:0]   mask_sew8,
     input  logic [7:0][(VLENB/2)-1:0]   mask_sew16,
     input  logic [7:0][(VLENB/4)-1:0]   mask_sew32,
+    /* Active bits of a mask source: below vl and, when masked, set in v0; */
+    /* unused with VMaskBitsEnable = 0                                     */
+    /* verilator lint_off UNUSEDSIGNAL */
+    input  logic [VLEN-1:0]             mask_active,
+    /* verilator lint_on  UNUSEDSIGNAL */
 
     input  iTypeVector_e                vector_operation_i,
     input  vector_ctrl_t                vctrl_i,
@@ -227,6 +233,30 @@ module vectorALU
         );
 
 //////////////////////////////////////////////////////////////////////////////
+// Mask bits
+//////////////////////////////////////////////////////////////////////////////
+    logic            mask_bits_instruction;
+    logic [VLEN-1:0] result_mask_bits;
+
+    assign mask_bits_instruction = is_set_first(vector_operation_i);
+
+    if (VMaskBitsEnable) begin : v_maskbits_gen_on
+        vectorMask #(
+            .VLEN (VLEN)
+        ) u_vector_mask (
+            .clk                (clk),
+            .reset_n            (reset_n),
+            .vector_operation_i (vector_operation_i),
+            .source_i           (first_operand),
+            .active_i           (mask_active),
+            .result_o           (result_mask_bits)
+        );
+    end
+    else begin : v_maskbits_gen_off
+        assign result_mask_bits = '0;
+    end
+
+//////////////////////////////////////////////////////////////////////////////
 // Multiplication_common
 //////////////////////////////////////////////////////////////////////////////
 
@@ -290,10 +320,11 @@ module vectorALU
     /* LLEN > 32 a lane that kept running would restart its element counter, */
     /* raise hold_llen again and re-arm hold_mask, so the compare never ends. */
     /* Loads and stores do not use the lanes: with LLEN > 32 a running lane */
-    /* raises hold_llen and breaks the LSU sequencing.                      */
+    /* raises hold_llen and breaks the LSU sequencing. Neither do the mask  */
+    /* bit instructions, computed in vectorMask.                            */
     /* The widening multiply-add keeps the lanes running in WM_HI, which */
     /* follows its hold_widening_o                                       */
-    assign enable_lane = current_state == V_EXEC && !(vector_operation_i inside {VNOP, VLD, VST}) && !(hold_widening_r && !widening_accumulate) && !hold_accumulation_r && !hold_mask_r && !reduction_instruction && !slide_instruction;
+    assign enable_lane = current_state == V_EXEC && !(vector_operation_i inside {VNOP, VLD, VST}) && !(hold_widening_r && !widening_accumulate) && !hold_accumulation_r && !hold_mask_r && !reduction_instruction && !slide_instruction && !mask_bits_instruction;
 
     /* Lane inputs of the widening multiply-add: a widening multiply in */
     /* WM_MUL, then an add at 2*SEW of a product half and the old vd    */
@@ -474,6 +505,8 @@ module vectorALU
             VWMULSU:           result_o = (hold_widening_2r == 1'b1) ? result_lanes_mult[(2*VLEN)-1:VLEN] : result_lanes_mult[VLEN-1:0];
             VSLIDE1UP,
             VSLIDE1DOWN:       result_o = result_slide;
+            VMSBF, VMSIF,
+            VMSOF:             result_o = result_mask_bits;
             default:           result_o = result_lanes;
         endcase
     end

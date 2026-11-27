@@ -33,6 +33,10 @@ void TEST_CASE1(void) {
   EXPECT_ILLEGAL(20, 0x4e2180d7); // vmsbc.vv v1, v2, v3 (VCarryEnable)
   EXPECT_ILLEGAL(21, 0xc62180d7); // vwredsum.vs v1, v2, v3 (VRedSumEnable)
   EXPECT_ILLEGAL(22, 0xc22180d7); // vwredsumu.vs v1, v2, v3 (VRedSumEnable)
+  EXPECT_ILLEGAL(23, 0x5220a0d7); // vmsbf.m v1, v2 (VMaskBitsEnable)
+  EXPECT_ILLEGAL(24, 0x522120d7); // vmsof.m v1, v2 (VMaskBitsEnable)
+  EXPECT_LEGAL(25, 0x6621a0d7); // vmand.mm v1, v2, v3 (no class parameter)
+  EXPECT_LEGAL(26, 0x7e21a0d7); // vmxnor.mm v1, v2, v3 (no class parameter)
 }
 
 int main(void) {

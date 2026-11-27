@@ -55,6 +55,7 @@ module RS5
     parameter bit           VRedLogicEnable       = 1'b1,
     parameter bit           VRedMinMaxEnable      = 1'b1,
     parameter bit           VRedSumEnable         = 1'b1,
+    parameter bit           VMaskBitsEnable       = 1'b1,
     parameter bit           VMultiCycleReductions = 1'b0
 )
 (
@@ -215,7 +216,8 @@ module RS5
         .VDivEnable       (VDivEnable      ),
         .VRedLogicEnable  (VRedLogicEnable ),
         .VRedMinMaxEnable (VRedMinMaxEnable),
-        .VRedSumEnable    (VRedSumEnable   )
+        .VRedSumEnable    (VRedSumEnable   ),
+        .VMaskBitsEnable  (VMaskBitsEnable )
     ) decoder1 (
         .clk                        (clk                          ),
         .reset_n                    (reset_n                      ),
@@ -347,6 +349,7 @@ module RS5
         .VRedLogicEnable       (VRedLogicEnable      ),
         .VRedMinMaxEnable      (VRedMinMaxEnable     ),
         .VRedSumEnable         (VRedSumEnable        ),
+        .VMaskBitsEnable       (VMaskBitsEnable      ),
         .VMultiCycleReductions (VMultiCycleReductions)
     ) execute1 (
         .clk                     (clk                          ),

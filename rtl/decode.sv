@@ -46,7 +46,8 @@ module decode
     parameter bit           VDivEnable       = 1'b1,
     parameter bit           VRedLogicEnable  = 1'b1,
     parameter bit           VRedMinMaxEnable = 1'b1,
-    parameter bit           VRedSumEnable    = 1'b1
+    parameter bit           VRedSumEnable    = 1'b1,
+    parameter bit           VMaskBitsEnable  = 1'b1
 )
 (
     input   logic           clk,
@@ -363,7 +364,8 @@ module decode
             .VDivEnable       (VDivEnable),
             .VRedLogicEnable  (VRedLogicEnable),
             .VRedMinMaxEnable (VRedMinMaxEnable),
-            .VRedSumEnable    (VRedSumEnable)
+            .VRedSumEnable    (VRedSumEnable),
+            .VMaskBitsEnable  (VMaskBitsEnable)
         ) vectorDecode1 (
             .instruction_i           (instruction_i),
             .instruction_operation_i (instruction_operation),

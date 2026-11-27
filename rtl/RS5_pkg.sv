@@ -269,12 +269,17 @@ package RS5_pkg;
         return op inside {VMAND, VMNAND, VMANDN, VMXOR, VMOR, VMNOR, VMORN, VMXNOR};
     endfunction
 
+    /* Set-first: vmsbf, vmsif and vmsof */
+    function automatic logic is_set_first(iTypeVector_e op);
+        return op inside {VMSBF, VMSIF, VMSOF};
+    endfunction
+
     /* Vector operations whose result is a mask (compares, carry/borrow-out, */
-    /* mask logical)                                                         */
+    /* mask logical, set-first)                                              */
     function automatic logic is_mask_result(iTypeVector_e op);
         return op inside {VMSEQ, VMSNE, VMSLTU, VMSLT, VMSLEU, VMSLE, VMSGTU, VMSGT,
                           VMADC, VMSBC}
-            || is_mask_logical(op);
+            || is_mask_logical(op) || is_set_first(op);
     endfunction
 
     /* Vector reductions: they write a scalar result to element 0 of vd */

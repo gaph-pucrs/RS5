@@ -49,6 +49,7 @@ module execute
     parameter bit           VRedLogicEnable       = 1'b1,
     parameter bit           VRedMinMaxEnable      = 1'b1,
     parameter bit           VRedSumEnable         = 1'b1,
+    parameter bit           VMaskBitsEnable       = 1'b1,
     parameter bit           VMultiCycleReductions = 1'b0
 )
 (
@@ -603,6 +604,7 @@ module execute
             .VRedLogicEnable       (VRedLogicEnable      ),
             .VRedMinMaxEnable      (VRedMinMaxEnable     ),
             .VRedSumEnable         (VRedSumEnable        ),
+            .VMaskBitsEnable       (VMaskBitsEnable      ),
             .VMultiCycleReductions (VMultiCycleReductions)
         ) vector (
             .clk                    (clk),

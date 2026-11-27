@@ -13,6 +13,7 @@
 ./vector/vectorSlide.sv
 ./vector/vectorExtend.sv
 ./vector/vectorDiv.sv
+./vector/vectorMask.sv
 ./vector/vectorLane.sv
 ./vector/vectorCSRs.sv
 ./vector/vectorALU.sv

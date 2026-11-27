@@ -30,7 +30,8 @@ module vectorDecode
     parameter bit           VDivEnable       = 1'b1,
     parameter bit           VRedLogicEnable  = 1'b1,
     parameter bit           VRedMinMaxEnable = 1'b1,
-    parameter bit           VRedSumEnable    = 1'b1
+    parameter bit           VRedSumEnable    = 1'b1,
+    parameter bit           VMaskBitsEnable  = 1'b1
 )
 (
     /* The opcode (bits 6:0) is decoded by the decode stage, into instruction_operation_i */
@@ -87,6 +88,7 @@ module vectorDecode
             VREDAND, VREDOR, VREDXOR:               return VRedLogicEnable;
             VREDMINU, VREDMIN, VREDMAXU, VREDMAX:   return VRedMinMaxEnable;
             VREDSUM, VWREDSUMU, VWREDSUM:           return VRedSumEnable;
+            VMSBF, VMSIF, VMSOF:                    return VMaskBitsEnable;
             default:                                return 1'b1;
         endcase
     endfunction
@@ -206,6 +208,19 @@ module vectorDecode
         endcase
     end
 
+    /* VMUNARY0 (OPMVV) selects by vs1: vmsbf, vmsof and vmsif are 00001, */
+    /* 00010 and 00011; viota and vid (not implemented yet) are 10000 and */
+    /* 10001                                                              */
+    iTypeVector_e vmunary0;
+    always_comb begin
+        unique case (vs1)
+            5'b00001: vmunary0 = VMSBF;
+            5'b00010: vmunary0 = VMSOF;
+            5'b00011: vmunary0 = VMSIF;
+            default:  vmunary0 = VNOP;
+        endcase
+    end
+
     funct6_decode_t opm;
     always_comb begin
         unique case (funct6) inside
@@ -229,6 +244,7 @@ module vectorDecode
                                  : (vs1 == '0) ? VMVXS
                                  :              VNOP, F_VX};
             6'b010010:     opm = '{vxunary0,    F_V};
+            6'b010100:     opm = '{vmunary0,    F_V};
             /* Mask logical only exists as .mm (OPMVV), unmasked */
             6'b011000:     opm = '{vm ? VMANDN : VNOP, F_V};
             6'b011001:     opm = '{vm ? VMAND  : VNOP, F_V};
