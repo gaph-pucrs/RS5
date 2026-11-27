@@ -23,8 +23,18 @@ module vectorSlide
     input  logic                        stall,
 
     input  logic                        slide1down_i,
+    /* vslideup and vslidedown: the byte shift and the offset in registers */
+    /* registered by the vector unit, and the destination register         */
+    input  logic                        slide_rs1_offset_i,
+    input  logic                        slide_up_i,
+    input  logic [$clog2(VLEN/8)-1:0]   shift_i,
+    input  logic [5:0]                  offset_regs_i,
+    input  logic [3:0]                  dest_reg_i,
+    /* vslideup and vslidedown: the lower-numbered source register and */
+    /* the next one; the slides by one take the next source register    */
+    /* from second_operand                                              */
     input  logic [VLEN-1:0]             first_operand,
-    input  logic [31:0]                 second_operand,
+    input  logic [VLEN-1:0]             second_operand,
     input  logic [31:0]                 scalar_operand,
     input  logic [3:0]                  cycle_count,
     input  vew_e                        vsew,
@@ -35,8 +45,65 @@ module vectorSlide
     output logic [VLEN-1:0]             result_o
 );
 
+    localparam int VLENB = VLEN/8;
+
     logic [VLEN-1:0] result_slide1up;
     logic [VLEN-1:0] result_slide1down;
+    logic [VLEN-1:0] result_slide;
+
+    // *********************************
+    // Slide by an offset
+    // *********************************
+
+    /* Registers in the group, and bytes of the source register below */
+    /* VLMAX with a fractional LMUL                                   */
+    logic [3:0] lmul_regs;
+    logic [$clog2(VLENB):0] vlmax_bytes;
+    always_comb begin
+        unique case (vlmul)
+            LMUL_2:   lmul_regs = 4'd2;
+            LMUL_4:   lmul_regs = 4'd4;
+            LMUL_8:   lmul_regs = 4'd8;
+            default:  lmul_regs = 4'd1;
+        endcase
+        unique case (vlmul)
+            LMUL_1_2: vlmax_bytes = VLENB/2;
+            LMUL_1_4: vlmax_bytes = VLENB/4;
+            LMUL_1_8: vlmax_bytes = VLENB/8;
+            default:  vlmax_bytes = VLENB;
+        endcase
+    end
+
+    /* vslidedown: a source register past the group is 0, and so are the */
+    /* bytes at or above VLMAX of the source register with a fractional  */
+    /* LMUL. vslideup does not write the elements that come from below   */
+    /* the group.                                                        */
+    logic            lower_in_group, upper_in_group;
+    logic [VLEN-1:0] src_lower, src_upper;
+
+    assign lower_in_group = ({3'b0, dest_reg_i} + {1'b0, offset_regs_i})        < {3'b0, lmul_regs};
+    assign upper_in_group = ({3'b0, dest_reg_i} + {1'b0, offset_regs_i} + 7'd1) < {3'b0, lmul_regs};
+
+    always_comb begin
+        src_lower = first_operand;
+        src_upper = second_operand;
+        if (!slide_up_i) begin
+            for (int b = 0; b < VLENB; b++)
+                if (!lower_in_group || b >= vlmax_bytes)
+                    src_lower[(8*b)+:8] = '0;
+            if (!upper_in_group)
+                src_upper = '0;
+        end
+    end
+
+    /* The destination register is the low half of {upper, lower} */
+    /* shifted down by shift_i bytes                               */
+    /* verilator lint_off UNUSEDSIGNAL */
+    logic [(2*VLEN)-1:0] slide_shifted;
+    /* verilator lint_on UNUSEDSIGNAL */
+
+    assign slide_shifted = {src_upper, src_lower} >> {shift_i, 3'b000};
+    assign result_slide  = slide_shifted[VLEN-1:0];
 
     // *********************************
     // Slide Down
@@ -205,6 +272,8 @@ module vectorSlide
         always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n)
             result_o <= '0;
+        else if (slide_rs1_offset_i)
+            result_o <= result_slide;
         else if (slide1down_i)
             result_o <= result_slide1down;
         else

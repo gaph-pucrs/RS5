@@ -24,6 +24,7 @@ module vectorALU
     parameter bit VRedMinMaxEnable      = 1'b1,
     parameter bit VRedSumEnable         = 1'b1,
     parameter bit VMaskBitsEnable       = 1'b1,
+    parameter bit VSlideEnable          = 1'b1,
     parameter bit VMergeEnable          = 1'b1,
     parameter bit VCarryEnable          = 1'b1,
     parameter bit VDivEnable            = 1'b1,
@@ -36,13 +37,19 @@ module vectorALU
     input  logic [VLEN-1:0]             first_operand,
     input  logic [VLEN-1:0]             second_operand,
     input  logic [VLEN-1:0]             third_operand,
+    /* The scalar of the slides by one, unused with VSlideEnable = 0 */
+    /* verilator lint_off UNUSEDSIGNAL */
     input  logic [31:0]                 scalar_operand,
+    /* verilator lint_on  UNUSEDSIGNAL */
     input  vector_states_e              current_state,
     input  logic [3:0]                  cycle_count,
     input  logic [3:0]                  cycle_count_r,
     input  vlmul_e                      vlmul,
     input  logic[$bits(VLEN)-1:0]       vl,
+    /* Used by vslide1down, unused with VSlideEnable = 0 */
+    /* verilator lint_off UNUSEDSIGNAL */
     input  logic[$bits(VLEN)-1:0]       vl_next,
+    /* verilator lint_on  UNUSEDSIGNAL */
     input  logic                        vm,
     input  logic [7:0][ VLENB   -1:0]   mask_sew8,
     input  logic [7:0][(VLENB/2)-1:0]   mask_sew16,
@@ -55,6 +62,12 @@ module vectorALU
 
     input  vector_ctrl_t                vctrl_i,
     input  vew_e                        vsew,
+    /* Offset of vslideup and vslidedown, registered by the vector unit; */
+    /* unused with VSlideEnable = 0                                      */
+    /* verilator lint_off UNUSEDSIGNAL */
+    input  logic [$clog2(VLENB)-1:0]    slide_shift_i,
+    input  logic [5:0]                  slide_offset_regs_i,
+    /* verilator lint_on  UNUSEDSIGNAL */
 
     input  logic                        accumulate_instruction,
     input  logic                        mask_instruction,
@@ -212,15 +225,21 @@ module vectorALU
 //////////////////////////////////////////////////////////////////////////////
     logic [VLEN-1:0] result_slide;
 
-    vectorSlide #(
+    if (VSlideEnable) begin : v_slide_gen_on
+        vectorSlide #(
             .VLEN (VLEN)
-    )   u_vector_slides (
+        ) u_vector_slides (
             .clk               (clk),
             .reset_n           (reset_n),
             .stall             (stall),
             .slide1down_i      (vctrl_i.slide1 && !vctrl_i.slide1up),
+            .slide_rs1_offset_i (vctrl_i.slide_rs1_offset),
+            .slide_up_i        (vctrl_i.slide_up),
+            .shift_i           (slide_shift_i),
+            .offset_regs_i     (slide_offset_regs_i),
+            .dest_reg_i        (cycle_count_r),
             .first_operand     (first_operand),
-            .second_operand    (second_operand[31:0]),
+            .second_operand    (second_operand),
             .scalar_operand    (scalar_operand),
             .cycle_count       (cycle_count),
             .vsew              (vsew),
@@ -229,6 +248,10 @@ module vectorALU
             .vl_next           (vl_next),
             .result_o          (result_slide)
         );
+    end
+    else begin : v_slide_gen_off
+        assign result_slide = '0;
+    end
 
 //////////////////////////////////////////////////////////////////////////////
 // Mask bits
@@ -315,7 +338,7 @@ module vectorALU
     /* bit instructions, computed in vectorMask.                            */
     /* The widening multiply-add keeps the lanes running in WM_HI, which */
     /* follows its hold_widening_o                                       */
-    assign enable_lane = current_state == V_EXEC && vctrl_i.starts_exec && !vctrl_i.load && !vctrl_i.store && !(hold_widening_r && !widening_accumulate) && !hold_accumulation_r && !hold_mask_r && !reduction_instruction && !vctrl_i.slide1 && !mask_bits_instruction;
+    assign enable_lane = current_state == V_EXEC && vctrl_i.starts_exec && !vctrl_i.load && !vctrl_i.store && !(hold_widening_r && !widening_accumulate) && !hold_accumulation_r && !hold_mask_r && !reduction_instruction && !vctrl_i.slide1 && !vctrl_i.slide_rs1_offset && !mask_bits_instruction;
 
     /* Lane inputs of the widening multiply-add: a widening multiply in */
     /* WM_MUL, then an add at 2*SEW of a product half and the old vd    */

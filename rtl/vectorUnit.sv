@@ -28,6 +28,7 @@ module vectorUnit
     parameter bit           VRedMinMaxEnable      = 1'b1,
     parameter bit           VRedSumEnable         = 1'b1,
     parameter bit           VMaskBitsEnable       = 1'b1,
+    parameter bit           VSlideEnable          = 1'b1,
     parameter bit           VMultiCycleReductions = 1'b0
 )
 (
@@ -356,8 +357,8 @@ module vectorUnit
         if (vctrl_i.viota && groups_overlap(rd, vd_regs, rs2, 5'd1))
                                                              arith_illegal = 1'b1;
 
-        /* vslide1up cannot write over its source */
-        if (vctrl_i.slide1up && groups_overlap(rd, {1'b0, lmul_regs}, rs2, {1'b0, lmul_regs}))
+        /* vslideup and vslide1up cannot write over their source */
+        if ((vctrl_i.slide_up || vctrl_i.slide1up) && groups_overlap(rd, {1'b0, lmul_regs}, rs2, {1'b0, lmul_regs}))
                                                              arith_illegal = 1'b1;
     end
 
@@ -425,7 +426,12 @@ module vectorUnit
 
     assign hazard_detected = (state == V_IDLE && |write_enable == 1'b1 && (vs1_addr == vd_addr_r || vs2_addr == vd_addr_r));
 
-    assign hold_o = enable_i && (next_state == V_EXEC || hazard_detected == 1'b1);
+    /* vslideup and vslidedown stay one more cycle in V_IDLE, held like a */
+    /* hazard, while their offset is registered                          */
+    logic slide_setup;
+    logic slide_offset_valid;
+
+    assign hold_o = enable_i && (next_state == V_EXEC || hazard_detected == 1'b1 || slide_setup);
 
     /* The instruction stays in execute while the bus is stalled: hold its last
      * cycle so it is not restarted; earlier cycles keep computing. Loads and
@@ -448,7 +454,7 @@ module vectorUnit
                 if ((
                     (op_vector && vctrl_i.starts_exec)
                 ||  (op_vload || op_vstore)
-                ) && !hazard_detected)
+                ) && !hazard_detected && !slide_setup)
                     next_state = V_EXEC;
                 else
                     next_state = V_IDLE;
@@ -473,6 +479,106 @@ module vectorUnit
             default:
                 next_state = V_IDLE;
         endcase
+    end
+
+//////////////////////////////////////////////////////////////////////////////
+// Slide offset
+//////////////////////////////////////////////////////////////////////////////
+
+    /* The offset of vslideup and vslidedown, in elements, is x[rs1],       */
+    /* unsigned, or the immediate, clamped to VLEN, which is not below      */
+    /* VLMAX. In bytes it is slide_offset_regs whole registers and          */
+    /* slide_offset_bytes bytes. Each destination register c is the low     */
+    /* half of {upper, lower}, two consecutive source registers read on the */
+    /* two ports (lower on the vs2 port, upper on the vs1 port), shifted    */
+    /* down by bytes. vslidedown reads lower = vs2[c + offset_regs] and     */
+    /* upper = vs2[c + offset_regs + 1], shifted down by offset_bytes;      */
+    /* vslideup reads upper = vs2[c - offset_regs] and lower = the register */
+    /* below it, or the same register when offset_bytes is 0, shifted down  */
+    /* by VLENB - offset_bytes. The register numbers are kept as bases to   */
+    /* add to cycle_count. A register read outside the group is zeroed by   */
+    /* vectorSlide (vslidedown) or only feeds elements that are not written */
+    /* (vslideup).                                                          */
+    localparam int SLIDE_BYTE_BITS = $clog2(VLENB);
+
+    /* The offset up to VLEN, and up to 4*VLEN bytes: 32 registers */
+    logic [$clog2(VLEN):0]      slide_offset;
+    logic [SLIDE_BYTE_BITS+5:0] slide_offset_total_bytes;
+    logic [5:0]                 slide_offset_regs;
+    logic [SLIDE_BYTE_BITS-1:0] slide_offset_bytes;
+
+    logic [5:0]                 slide_offset_regs_r;
+    logic [SLIDE_BYTE_BITS-1:0] slide_offset_bytes_r;
+    logic [SLIDE_BYTE_BITS-1:0] slide_shift_r;
+    logic [4:0]                 src_lower_base_r;
+    logic [4:0]                 src_upper_base_r;
+
+    assign slide_setup = VSlideEnable && state == V_IDLE && op_vector && vctrl_i.slide_rs1_offset && !slide_offset_valid;
+
+    always_comb begin
+        if (opCat == OPIVI)
+            slide_offset = {27'b0, rs1};
+        else if (op1_scalar_i >= VLEN)
+            slide_offset = VLEN;
+        else
+            slide_offset = op1_scalar_i;
+
+        unique case (vsew)
+            EW8:     slide_offset_total_bytes = slide_offset;
+            EW16:    slide_offset_total_bytes = slide_offset << 1;
+            default: slide_offset_total_bytes = slide_offset << 2;
+        endcase
+    end
+
+    assign slide_offset_regs  = slide_offset_total_bytes[SLIDE_BYTE_BITS+:6];
+    assign slide_offset_bytes = slide_offset_total_bytes[SLIDE_BYTE_BITS-1:0];
+
+    always_ff @(posedge clk or negedge reset_n) begin
+        if (!reset_n) begin
+            slide_offset_regs_r  <= '0;
+            slide_offset_bytes_r <= '0;
+            slide_shift_r        <= '0;
+            src_lower_base_r     <= '0;
+            src_upper_base_r     <= '0;
+        end
+        else if (!should_stall && slide_setup) begin
+            slide_offset_regs_r  <= slide_offset_regs;
+            slide_offset_bytes_r <= slide_offset_bytes;
+            if (vctrl_i.slide_up) begin
+                slide_shift_r    <= -slide_offset_bytes;
+                src_upper_base_r <= rs2 - slide_offset_regs[4:0];
+                src_lower_base_r <= rs2 - slide_offset_regs[4:0] - (slide_offset_bytes != '0);
+            end
+            else begin
+                slide_shift_r    <= slide_offset_bytes;
+                src_lower_base_r <= rs2 + slide_offset_regs[4:0];
+                src_upper_base_r <= rs2 + slide_offset_regs[4:0] + 5'd1;
+            end
+        end
+    end
+
+    /* Set from the cycle after the setup while the slide waits in V_IDLE */
+    /* (a hazard keeps it waiting), cleared when it starts V_EXEC          */
+    always_ff @(posedge clk or negedge reset_n) begin
+        if (!reset_n)
+            slide_offset_valid <= 1'b0;
+        else if (!should_stall)
+            slide_offset_valid <= VSlideEnable && state == V_IDLE && op_vector && vctrl_i.slide_rs1_offset && next_state == V_IDLE;
+    end
+
+    /* vslideup does not write the elements below the offset: the     */
+    /* destination registers before offset_regs and, in register      */
+    /* offset_regs, the bytes below offset_bytes                      */
+    logic [VLENB-1:0] slide_up_write;
+    always_comb begin
+        for (int b = 0; b < VLENB; b++) begin
+            if (!(VSlideEnable && vctrl_i.slide_up))
+                slide_up_write[b] = 1'b1;
+            else if ({2'b0, cycle_count_r} == slide_offset_regs_r)
+                slide_up_write[b] = (b >= slide_offset_bytes_r);
+            else
+                slide_up_write[b] = ({2'b0, cycle_count_r} > slide_offset_regs_r);
+        end
     end
 
 //////////////////////////////////////////////////////////////////////////////
@@ -663,8 +769,11 @@ module vectorUnit
         if (op_vstore) begin
             vs1_addr = rd_addr;
         end
-        else if (vctrl_i.slide1) begin
+        else if (VSlideEnable && vctrl_i.slide1) begin
             vs1_addr = rs2_addr + 1;
+        end
+        else if (VSlideEnable && vctrl_i.slide_rs1_offset) begin
+            vs1_addr = src_upper_base_r + cycle_count;
         end
         else begin
             vs1_addr = rs1_addr;
@@ -693,6 +802,9 @@ module vectorUnit
         /* and vd[2c+1] in the hold_widening cycle, when it adds to vd[2c]     */
         else if (vctrl_i.widening_accumulate && hold) begin
             vs2_addr = vd_addr + hold_widening;
+        end
+        else if (VSlideEnable && vctrl_i.slide_rs1_offset) begin
+            vs2_addr = src_lower_base_r + cycle_count;
         end
         else begin
             vs2_addr = rs2_addr;
@@ -770,21 +882,21 @@ module vectorUnit
                 unique case (vsew_effective)
                     EW8:
                         for (int i = 0; i < VLENB; i++)
-                            if ((vm_effective || mask_sew8[cycle_count_r][i]) && (i < vl_write))
+                            if ((vm_effective || mask_sew8[cycle_count_r][i]) && (i < vl_write) && slide_up_write[i])
                                 write_enable[i] <= 1'b1;
                             else
                                 write_enable[i] <= 1'b0;
 
                     EW16:
                         for (int i = 0; i < VLENB/2; i++)
-                            if ((vm_effective || mask_sew16[cycle_count_r][i]) && (i < vl_write))
+                            if ((vm_effective || mask_sew16[cycle_count_r][i]) && (i < vl_write) && slide_up_write[i*2])
                                 write_enable[(i*2)+:2] <= 2'b11;
                             else
                                 write_enable[(i*2)+:2] <= 2'b00;
 
                     default:
                         for (int i = 0; i < VLENB/4; i++)
-                            if ((vm_effective || mask_sew32[cycle_count_r][i]) && (i < vl_write))
+                            if ((vm_effective || mask_sew32[cycle_count_r][i]) && (i < vl_write) && slide_up_write[i*4])
                                 write_enable[(i*4)+:4] <= 4'b1111;
                             else
                                 write_enable[(i*4)+:4] <= 4'b0000;
@@ -932,7 +1044,7 @@ module vectorUnit
             if (op_vstore) begin
                 second_operand <= vs1_data;
             end
-            else if (op_vector && vctrl_i.slide1) begin
+            else if (VSlideEnable && op_vector && (vctrl_i.slide1 || vctrl_i.slide_rs1_offset)) begin
                 second_operand <= vs1_data;
             end
             else begin
@@ -1024,6 +1136,7 @@ module vectorUnit
         .VRedMinMaxEnable      (VRedMinMaxEnable     ),
         .VRedSumEnable         (VRedSumEnable        ),
         .VMaskBitsEnable       (VMaskBitsEnable      ),
+        .VSlideEnable          (VSlideEnable         ),
         .VMergeEnable          (VMergeEnable         ),
         .VCarryEnable          (VCarryEnable         ),
         .VDivEnable            (VDivEnable           ),
@@ -1037,6 +1150,8 @@ module vectorUnit
         .third_operand         (third_operand),
         .scalar_operand        (op1_scalar_i),
         .vctrl_i               (vctrl_i),
+        .slide_shift_i         (slide_shift_r),
+        .slide_offset_regs_i   (slide_offset_regs_r),
         .cycle_count           (cycle_count),
         .cycle_count_r         (cycle_count_r),
         .vlmul                 (vlmul),

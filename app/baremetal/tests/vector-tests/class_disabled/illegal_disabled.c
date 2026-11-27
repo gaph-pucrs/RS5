@@ -41,6 +41,12 @@ void TEST_CASE1(void) {
   EXPECT_ILLEGAL(28, 0x4228a5d7); // vfirst.m a1, v2 (VMaskBitsEnable)
   EXPECT_ILLEGAL(29, 0x522820d7); // viota.m v1, v2 (VMaskBitsEnable)
   EXPECT_ILLEGAL(30, 0x5208a0d7); // vid.v v1 (VMaskBitsEnable)
+  EXPECT_ILLEGAL(31, 0x3a25c0d7); // vslideup.vx v1, v2, a1 (VSlideEnable)
+  EXPECT_ILLEGAL(32, 0x3a21b0d7); // vslideup.vi v1, v2, 3 (VSlideEnable)
+  EXPECT_ILLEGAL(33, 0x3e25c0d7); // vslidedown.vx v1, v2, a1 (VSlideEnable)
+  EXPECT_ILLEGAL(34, 0x3e21b0d7); // vslidedown.vi v1, v2, 3 (VSlideEnable)
+  EXPECT_ILLEGAL(35, 0x3a25e0d7); // vslide1up.vx v1, v2, a1 (VSlideEnable)
+  EXPECT_ILLEGAL(36, 0x3e25e0d7); // vslide1down.vx v1, v2, a1 (VSlideEnable)
 }
 
 int main(void) {

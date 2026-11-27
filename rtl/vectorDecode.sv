@@ -31,7 +31,8 @@ module vectorDecode
     parameter bit           VRedLogicEnable  = 1'b1,
     parameter bit           VRedMinMaxEnable = 1'b1,
     parameter bit           VRedSumEnable    = 1'b1,
-    parameter bit           VMaskBitsEnable  = 1'b1
+    parameter bit           VMaskBitsEnable  = 1'b1,
+    parameter bit           VSlideEnable     = 1'b1
 )
 (
     /* The opcode (bits 6:0) is decoded by the decode stage, into instruction_operation_i */
@@ -92,6 +93,8 @@ module vectorDecode
             VREDSUM, VWREDSUMU, VWREDSUM:           return VRedSumEnable;
             VMSBF, VMSIF, VMSOF,
             VCPOP, VFIRST, VIOTA, VID:              return VMaskBitsEnable;
+            VSLIDEUP, VSLIDEDOWN,
+            VSLIDE1UP, VSLIDE1DOWN:                 return VSlideEnable;
             default:                                return 1'b1;
         endcase
     endfunction
@@ -163,6 +166,9 @@ module vectorDecode
             6'b001001:     opi = '{VAND,   F_VXI};
             6'b001010:     opi = '{VOR,    F_VXI};
             6'b001011:     opi = '{VXOR,   F_VXI};
+            /* The .vv form of 001110 is vrgatherei16, not implemented yet */
+            6'b001110:     opi = '{VSLIDEUP,   F_XI};
+            6'b001111:     opi = '{VSLIDEDOWN, F_XI};
             /* vadc and vsbc only exist with vm = 0 (v0 is the carry/borrow) */
             6'b010000:     opi = '{!vm ? VADC : VNOP, F_VXI};
             /* vmadc and vmsbc with vm = 1 have no carry/borrow-in */
@@ -448,6 +454,8 @@ module vectorDecode
         vector_ctrl_o.viota               = (op == VIOTA);
         vector_ctrl_o.slide1              = (op inside {VSLIDE1UP, VSLIDE1DOWN});
         vector_ctrl_o.slide1up            = (op == VSLIDE1UP);
+        vector_ctrl_o.slide_rs1_offset    = (op inside {VSLIDEUP, VSLIDEDOWN});
+        vector_ctrl_o.slide_up            = (op == VSLIDEUP);
         vector_ctrl_o.shift               = (op inside {VSRL, VSLL, VSRA, VNSRL, VNSRA});
 
         /* The adder computes a - b as a + ~b + 1. The magnitude compares and */
@@ -497,7 +505,7 @@ module vectorDecode
                 vector_ctrl_o.alu_res = ALU_RES_MULT_LOW;
             VWMUL, VWMULU, VWMULSU:
                 vector_ctrl_o.alu_res = ALU_RES_WMUL;
-            VSLIDE1UP, VSLIDE1DOWN:
+            VSLIDE1UP, VSLIDE1DOWN, VSLIDEUP, VSLIDEDOWN:
                 vector_ctrl_o.alu_res = ALU_RES_SLIDE;
             VMSBF, VMSIF, VMSOF, VIOTA, VID:
                 vector_ctrl_o.alu_res = ALU_RES_MASK_BITS;

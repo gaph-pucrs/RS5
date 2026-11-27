@@ -404,6 +404,30 @@ static inline unsigned long current_vlmax(void) {
   return elems >> (8 - vlmul);
 }
 
+// vslidedown: like VCMP, with the golden vector written for VLEN = 512, but
+// an active element whose source is at or above VLMAX (i + off >= VLMAX) is
+// 0. Checked up to the current vl, at the vtype of the slide.
+#define VSLIDEDOWN_CMP(casenum, T, sew, vd, off, masked, golden...)                   \
+  do {                                                                                \
+    T sld_golden[] = {golden};                                                        \
+    unsigned long sld_vlmax = current_vlmax();                                        \
+    unsigned long sld_n = min_vl(sizeof(sld_golden) / sizeof(T));                     \
+    asm volatile("vs1r.v v0, (%0)" ::"r"(chk_v0) : "memory");                         \
+    asm volatile("vse" #sew ".v " #vd ", (%0)" ::"r"(chk_got) : "memory");            \
+    printf("Checking the results of the test case %d:\n", casenum);                   \
+    for (unsigned long i = 0; i < sld_n; i++) {                                       \
+      int sld_active = !(masked) || chk_bit(chk_v0, i);                               \
+      int sld_out = (off) >= sld_vlmax || i >= sld_vlmax - (off);                     \
+      T exp = (sld_active && sld_out) ? (T)0 : sld_golden[i];                         \
+      if (((T *)chk_got)[i] != exp) {                                                 \
+        printf("Index %d FAILED. Got %x, expected %x.\n", i, ((T *)chk_got)[i], exp); \
+        num_failed++;                                                                 \
+        return;                                                                       \
+      }                                                                               \
+    }                                                                                 \
+    printf("PASSED.\n");                                                              \
+  } while (0)
+
 // Slides over whole register groups, at any VLEN. SLIDE_PREP, at the LMUL of
 // the slide, fills the vd and vs2 groups (the whole register when LMUL < 1)
 // and v0 with fixed patterns and keeps a copy of the groups, vs2 last, so

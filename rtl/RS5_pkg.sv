@@ -362,6 +362,10 @@ package RS5_pkg;
         logic        viota;
         logic        slide1;               // vslide1up, vslide1down
         logic        slide1up;
+        // vslideup and vslidedown take the offset from rs1 or the immediate,
+        // registered in an extra V_IDLE cycle before V_EXEC
+        logic        slide_rs1_offset;     // vslideup, vslidedown
+        logic        slide_up;             // vslideup
         // The immediate is unsigned (shifts)
         logic        shift;
         // Datapath

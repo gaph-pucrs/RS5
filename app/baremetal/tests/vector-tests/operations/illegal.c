@@ -322,6 +322,17 @@ void TEST_CASE2(void) {
   EXPECT_LEGAL(271, 0x4058a5d7); // vfirst.m a1, v5, v0.t
   EXPECT_ILLEGAL(272, 0x422925d7); // VWXUNARY0 with vs1 = 10010 (reserved)
   EXPECT_ILLEGAL(273, 0x402025d7); // vmv.x.s a1, v2 with vm = 0 (reserved)
+  VSET(16, e8, m2);
+  EXPECT_LEGAL(274, 0x3a65c257); // vslideup.vx v4, v6, a1
+  EXPECT_LEGAL(275, 0x3a61b257); // vslideup.vi v4, v6, 3
+  EXPECT_ILLEGAL(276, 0x3a45c257); // vslideup.vx v4, v4, a1 (vd over vs2)
+  EXPECT_ILLEGAL(277, 0x3a41b257); // vslideup.vi v4, v4, 3 (vd over vs2)
+  EXPECT_LEGAL(278, 0x3e45c257); // vslidedown.vx v4, v4, a1 (vd = vs2 allowed)
+  EXPECT_LEGAL(279, 0x3c6fb257); // vslidedown.vi v4, v6, 31, v0.t
+  EXPECT_ILLEGAL(280, 0x3e60b2d7); // vslidedown.vi v5, v6, 1 (vd not aligned to LMUL)
+  EXPECT_ILLEGAL(281, 0x3e70b257); // vslidedown.vi v4, v7, 1 (vs2 not aligned to LMUL)
+  EXPECT_ILLEGAL(282, 0x3825c057); // vslideup.vx v0, v2, a1, v0.t (vd = v0, masked)
+  EXPECT_ILLEGAL(283, 0x3e2180d7); // OPIVV funct6 001111 (vslidedown has no .vv form)
 }
 
 int main(void) {
