@@ -581,6 +581,34 @@ module vectorUnit
         end
     end
 
+    /* vslide1up and vslide1down move one element, with no setup cycle: */
+    /* the offset in registers is 0 and the shift is SEW bytes down, or */
+    /* VLENB - SEW bytes for vslide1up, which reads upper = vs2[c] and   */
+    /* lower = vs2[c - 1]                                               */
+    logic [SLIDE_BYTE_BITS-1:0] slide_sew_bytes;
+    logic [SLIDE_BYTE_BITS-1:0] slide_shift;
+    logic [5:0]                 slide_alu_offset_regs;
+    always_comb begin
+        unique case (vsew)
+            EW8:     slide_sew_bytes = 1;
+            EW16:    slide_sew_bytes = 2;
+            default: slide_sew_bytes = 4;
+        endcase
+
+        if (!vctrl_i.slide1) begin
+            slide_shift       = slide_shift_r;
+            slide_alu_offset_regs = slide_offset_regs_r;
+        end
+        else if (vctrl_i.slide1up) begin
+            slide_shift       = -slide_sew_bytes;
+            slide_alu_offset_regs = '0;
+        end
+        else begin
+            slide_shift       = slide_sew_bytes;
+            slide_alu_offset_regs = '0;
+        end
+    end
+
 //////////////////////////////////////////////////////////////////////////////
 // SEW and VLMUL Control
 //////////////////////////////////////////////////////////////////////////////
@@ -770,7 +798,10 @@ module vectorUnit
             vs1_addr = rd_addr;
         end
         else if (VSlideEnable && vctrl_i.slide1) begin
-            vs1_addr = rs2_addr + 1;
+            if (vctrl_i.slide1up)
+                vs1_addr = rs2_addr;
+            else
+                vs1_addr = rs2_addr + 1;
         end
         else if (VSlideEnable && vctrl_i.slide_rs1_offset) begin
             vs1_addr = src_upper_base_r + cycle_count;
@@ -805,6 +836,9 @@ module vectorUnit
         end
         else if (VSlideEnable && vctrl_i.slide_rs1_offset) begin
             vs2_addr = src_lower_base_r + cycle_count;
+        end
+        else if (VSlideEnable && vctrl_i.slide1up) begin
+            vs2_addr = rs2_addr - 1;
         end
         else begin
             vs2_addr = rs2_addr;
@@ -1150,8 +1184,8 @@ module vectorUnit
         .third_operand         (third_operand),
         .scalar_operand        (op1_scalar_i),
         .vctrl_i               (vctrl_i),
-        .slide_shift_i         (slide_shift_r),
-        .slide_offset_regs_i   (slide_offset_regs_r),
+        .slide_shift_i         (slide_shift),
+        .slide_offset_regs_i   (slide_alu_offset_regs),
         .cycle_count           (cycle_count),
         .cycle_count_r         (cycle_count_r),
         .vlmul                 (vlmul),

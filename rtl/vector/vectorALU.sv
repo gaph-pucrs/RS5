@@ -62,8 +62,8 @@ module vectorALU
 
     input  vector_ctrl_t                vctrl_i,
     input  vew_e                        vsew,
-    /* Offset of vslideup and vslidedown, registered by the vector unit; */
-    /* unused with VSlideEnable = 0                                      */
+    /* Byte shift and offset in registers of the slides; unused with */
+    /* VSlideEnable = 0                                              */
     /* verilator lint_off UNUSEDSIGNAL */
     input  logic [$clog2(VLENB)-1:0]    slide_shift_i,
     input  logic [5:0]                  slide_offset_regs_i,
@@ -231,17 +231,14 @@ module vectorALU
         ) u_vector_slides (
             .clk               (clk),
             .reset_n           (reset_n),
-            .stall             (stall),
-            .slide1down_i      (vctrl_i.slide1 && !vctrl_i.slide1up),
-            .slide_rs1_offset_i (vctrl_i.slide_rs1_offset),
-            .slide_up_i        (vctrl_i.slide_up),
+            .slide_up_i        (vctrl_i.slide_up || vctrl_i.slide1up),
+            .slide1_i          (vctrl_i.slide1),
             .shift_i           (slide_shift_i),
             .offset_regs_i     (slide_offset_regs_i),
             .dest_reg_i        (cycle_count_r),
             .first_operand     (first_operand),
             .second_operand    (second_operand),
             .scalar_operand    (scalar_operand),
-            .cycle_count       (cycle_count),
             .vsew              (vsew),
             .vlmul             (vlmul),
             .vl                (vl),
