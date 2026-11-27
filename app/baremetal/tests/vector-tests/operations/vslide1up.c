@@ -4,6 +4,11 @@
 //
 // Author: Matheus Cavalcante <matheusd@iis.ee.ethz.ch>
 //         Basile Bougenot <bbougenot@student.ethz.ch>
+//
+// RS5 port: the cases with SEW = 64 commented out (not in Zve32x).
+// The last two test cases are RS5's: an LMUL = 2 group, and register
+// groups of LMUL 2, 4 and 8, fractional LMUL, vl < VLMAX and masked with
+// LMUL > 1, checked at any VLEN up to VLMAX by SLIDE_CMP.
 
 #include "vector_macros.h"
 
@@ -80,6 +85,59 @@ void TEST_CASE3() {
            16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
 }
 
+// RS5: register groups, fractional LMUL, vl < VLMAX and masked with
+// LMUL > 1, checked at any VLEN up to VLMAX
+void TEST_CASE4() {
+  uint32_t scalar = 0xCAFEBA5E;
+
+  // SEW = 8, LMUL = 8
+  SLIDE_PREP(m8, v8, v16);
+  VSET(-1, e8, m8);
+  asm volatile("vslide1up.vx v8, v16, %[A]" ::[A] "r"(scalar));
+  SLIDE_CMP(10, SLIDE_1UP, 8, m8, v8, 1, scalar, 0);
+
+  // SEW = 16, LMUL = 4, masked, vl = VLMAX - 3
+  SLIDE_PREP(m4, v4, v12);
+  VSET(-1, e16, m4);
+  VSET(current_vl() - 3, e16, m4);
+  asm volatile("vslide1up.vx v4, v12, %[A], v0.t" ::[A] "r"(scalar));
+  SLIDE_CMP(11, SLIDE_1UP, 16, m4, v4, 1, scalar, 1);
+
+  // SEW = 32, LMUL = 2, masked, vl = VLMAX - 1
+  SLIDE_PREP(m2, v2, v6);
+  VSET(-1, e32, m2);
+  VSET(current_vl() - 1, e32, m2);
+  asm volatile("vslide1up.vx v2, v6, %[A], v0.t" ::[A] "r"(scalar));
+  SLIDE_CMP(12, SLIDE_1UP, 32, m2, v2, 1, scalar, 1);
+
+  // SEW = 32, LMUL = 4, vl ends 3 elements into the second register
+  SLIDE_PREP(m4, v4, v12);
+  VSET(-1, e32, m4);
+  VSET(current_vlenb() / 4 + 3, e32, m4);
+  asm volatile("vslide1up.vx v4, v12, %[A]" ::[A] "r"(scalar));
+  SLIDE_CMP(13, SLIDE_1UP, 32, m4, v4, 1, scalar, 0);
+
+  // SEW = 32, LMUL = 8, masked, vl ends at the end of the second register
+  SLIDE_PREP(m8, v16, v24);
+  VSET(-1, e32, m8);
+  VSET(current_vlenb() / 2, e32, m8);
+  asm volatile("vslide1up.vx v16, v24, %[A], v0.t" ::[A] "r"(scalar));
+  SLIDE_CMP(14, SLIDE_1UP, 32, m8, v16, 1, scalar, 1);
+
+  // SEW = 8, LMUL = 1/2
+  SLIDE_PREP(mf2, v1, v2);
+  VSET(-1, e8, mf2);
+  asm volatile("vslide1up.vx v1, v2, %[A]" ::[A] "r"(scalar));
+  SLIDE_CMP(15, SLIDE_1UP, 8, mf2, v1, 1, scalar, 0);
+
+  // SEW = 16, LMUL = 1/2, masked, vl = VLMAX - 1
+  SLIDE_PREP(mf2, v1, v2);
+  VSET(-1, e16, mf2);
+  VSET(current_vl() - 1, e16, mf2);
+  asm volatile("vslide1up.vx v1, v2, %[A], v0.t" ::[A] "r"(scalar));
+  SLIDE_CMP(16, SLIDE_1UP, 16, mf2, v1, 1, scalar, 1);
+}
+
 int main(void) {
   INIT_CHECK();
   enable_vec();
@@ -87,6 +145,7 @@ int main(void) {
   TEST_CASE1();
   TEST_CASE2();
   TEST_CASE3();
+  TEST_CASE4();
 
   EXIT_CHECK();
 }

@@ -393,6 +393,100 @@ static inline uint32_t mpop_reference(int masked) {
     printf("PASSED.\n");                                                              \
   } while (0)
 
+// VLMAX of the current vtype
+static inline unsigned long current_vlmax(void) {
+  unsigned long vtype;
+  asm volatile ("csrr %[T], vtype" : [T] "=r" (vtype));
+  unsigned long elems = current_vlenb() * 8 / (8ul << ((vtype >> 3) & 7));
+  unsigned long vlmul = vtype & 7;
+  if (vlmul < 4)
+    return elems << vlmul;
+  return elems >> (8 - vlmul);
+}
+
+// Slides over whole register groups, at any VLEN. SLIDE_PREP, at the LMUL of
+// the slide, fills the vd and vs2 groups (the whole register when LMUL < 1)
+// and v0 with fixed patterns and keeps a copy of the groups, vs2 last, so
+// that with vd = vs2 both copies hold the source. SLIDE_CMP, right after the
+// slide, checks every element up to VLMAX: the active body elements against
+// slide_reference, and the masked-off and tail elements against the old vd.
+typedef enum { SLIDE_UP, SLIDE_DOWN, SLIDE_1UP, SLIDE_1DOWN } slide_op_t;
+
+static uint8_t sld_src_pattern[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t sld_old_pattern[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t sld_mask_pattern[VREG_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t sld_src[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t sld_old[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+
+static inline void slide_patterns(void) {
+  for (unsigned long i = 0; i < VREG_GROUP_MAX_BYTES; i++) {
+    sld_src_pattern[i] = (uint8_t)(5 * i + 1);
+    sld_old_pattern[i] = (uint8_t)(0xA5 ^ (3 * i));
+  }
+  for (unsigned long i = 0; i < VREG_MAX_BYTES; i++)
+    sld_mask_pattern[i] = (uint8_t)(0x5B * (i + 1));
+}
+
+#define SLIDE_PREP(lmul, vd, vs2)                                                     \
+  do {                                                                                \
+    slide_patterns();                                                                 \
+    asm volatile("vsetvli t0, %0, e8, m1, ta, ma" ::"r"(-1) : "t0");                  \
+    asm volatile("vle8.v v0, (%0)" ::"r"(sld_mask_pattern) : "memory");               \
+    asm volatile("vs1r.v v0, (%0)" ::"r"(chk_v0) : "memory");                         \
+    asm volatile("vl1re8.v " #vd ", (%0)" ::"r"(sld_old_pattern) : "memory");         \
+    asm volatile("vl1re8.v " #vs2 ", (%0)" ::"r"(sld_src_pattern) : "memory");        \
+    asm volatile("vsetvli t0, %0, e8, " #lmul ", ta, ma" ::"r"(-1) : "t0");           \
+    asm volatile("vle8.v " #vd ", (%0)" ::"r"(sld_old_pattern) : "memory");           \
+    asm volatile("vle8.v " #vs2 ", (%0)" ::"r"(sld_src_pattern) : "memory");          \
+    asm volatile("vse8.v " #vs2 ", (%0)" ::"r"(sld_src) : "memory");                  \
+    asm volatile("vse8.v " #vd ", (%0)" ::"r"(sld_old) : "memory");                   \
+  } while (0)
+
+// Element i of vd after the slide, with chk_vl the vl of the slide
+static inline uint32_t slide_reference(slide_op_t op, unsigned sew, unsigned long i,
+                                       unsigned long vlmax, unsigned long off,
+                                       uint32_t scalar, int masked) {
+  uint32_t mask = (sew == 32) ? 0xffffffffu : ((1u << sew) - 1);
+  if (i >= chk_vl || (masked && !chk_bit(chk_v0, i)))
+    return chk_elem(sld_old, i, sew);
+  switch (op) {
+    case SLIDE_UP:
+      if (i < off)
+        return chk_elem(sld_old, i, sew);
+      return chk_elem(sld_src, i - off, sew);
+    case SLIDE_DOWN:
+      if (off < vlmax && i < vlmax - off)
+        return chk_elem(sld_src, i + off, sew);
+      return 0;
+    case SLIDE_1UP:
+      if (i == 0)
+        return scalar & mask;
+      return chk_elem(sld_src, i - 1, sew);
+    default:
+      if (i == chk_vl - 1)
+        return scalar & mask;
+      return chk_elem(sld_src, i + 1, sew);
+  }
+}
+
+#define SLIDE_CMP(casenum, op, sew, lmul, vd, off, scalar, masked)                    \
+  do {                                                                                \
+    chk_vl = current_vl();                                                            \
+    unsigned long sld_vlmax = current_vlmax();                                        \
+    asm volatile("vsetvli t0, %0, e8, " #lmul ", ta, ma" ::"r"(-1) : "t0");           \
+    asm volatile("vse8.v " #vd ", (%0)" ::"r"(chk_got) : "memory");                   \
+    printf("Checking the results of the test case %d:\n", casenum);                   \
+    for (unsigned long i = 0; i < sld_vlmax; i++) {                                   \
+      uint32_t exp = slide_reference(op, sew, i, sld_vlmax, off, scalar, masked);     \
+      if (chk_elem(chk_got, i, sew) != exp) {                                         \
+        printf("Index %d FAILED. Got %x, expected %x.\n", i, chk_elem(chk_got, i, sew), exp); \
+        num_failed++;                                                                 \
+        return;                                                                       \
+      }                                                                               \
+    }                                                                                 \
+    printf("PASSED.\n");                                                              \
+  } while (0)
+
 // Check the results against an in-memory vector of golden values
 #define VMCMP(T,str,casenum,vexp,vgold,size)                                          \
   printf("Checking the results of the test case %d:\n", casenum);                     \

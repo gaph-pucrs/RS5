@@ -149,7 +149,7 @@ module vectorSlide
                             result_slide1up[(8*i)+:8] = scalar_operand[7:0];
                         end
                         else begin
-                            result_slide1up[(8*i)+:8] = last_operand_r[7:0];
+                            result_slide1up[(8*i)+:8] = last_operand_r[31:24];
                         end
                     end
                     else if (i < vl) begin
@@ -167,7 +167,7 @@ module vectorSlide
                             result_slide1up[(16*i)+:16] = scalar_operand[15:0];
                         end
                         else begin
-                            result_slide1up[(16*i)+:16] = last_operand_r[15:0];
+                            result_slide1up[(16*i)+:16] = last_operand_r[31:16];
                         end
                     end
                     else if (i < vl) begin
