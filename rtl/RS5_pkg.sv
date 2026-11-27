@@ -288,6 +288,84 @@ package RS5_pkg;
                           VWREDSUMU, VWREDSUM};
     endfunction
 
+    /* Integer extension of a vector source: none, or from 1/2 or 1/4 of SEW */
+    typedef enum logic [1:0] {
+        EXT_NONE, EXT_VF2, EXT_VF4
+    } vext_sel_e;
+
+    /* Vector control, decoded in vectorDecode from the operation and the */
+    /* instruction and registered with them, so that the vector unit does */
+    /* not decode the operation in its execute cycle.                     */
+    typedef struct packed {
+        // Operation classes
+        logic        load;                 // VLD
+        logic        store;                // VST
+        logic        vset;                 // vsetvl, vsetvli, vsetivli
+        // Runs the vector unit state machine: every operation but vset*
+        logic        starts_exec;
+        // The register group rules of the arithmetic instructions apply
+        logic        arith_checked;
+        logic        vmv;                  // vmv.v.v, vmv.v.x, vmv.v.i
+        logic        vmvr;                 // vmv<nr>r.v
+        logic        vmvxs;                // vmv.x.s
+        logic        vmvsx;                // vmv.s.x
+        logic        multiply;             // vmul*, multiply-add, widening multiply
+        logic        accumulate;           // vmacc, vnmsac, vmadd, vnmsub
+        // vmadd and vnmsub multiply vd and add vs2
+        logic        multiplies_vd;
+        logic        reduction;            // is_reduction
+        // Widening: the destination has EEW = 2*SEW and EMUL = 2*LMUL. The
+        // widening multiply and multiply-add write both destination
+        // registers of a source register from one product (hold_widening);
+        // the widening add and subtract extend their sources and iterate
+        // over the destination
+        logic        widening_multiply;    // vwmul*, vwmacc*
+        logic        widening_accumulate;  // vwmacc*
+        logic        widening;             // widening multiply, add and subtract
+        // The widening sum reductions extend vs2 and reduce it at 2*SEW
+        logic        widening_reduction;   // vwredsum, vwredsumu
+        // Narrowing: vs2 has EEW = 2*SEW and EMUL = 2*LMUL; the lanes compute
+        // at 2*SEW over the source registers, and the low half of each
+        // element is written to one half of the destination register
+        logic        narrowing;            // vnsrl, vnsra
+        logic        integer_extension;    // vzext, vsext
+        logic        mask_result;          // is_mask_result
+        // Mask logical: one mask register from two, whatever the LMUL; they
+        // keep the tail through the compare merge with the old destination
+        logic        mask_logical;         // is_mask_logical
+        // vmsbf, vmsif and vmsof: one mask register from the mask register vs2
+        logic        set_first;            // is_set_first
+        // vcpop, vfirst, viota and vid count the bits of the mask register
+        // vs2, one destination register part per cycle; vcpop and vfirst
+        // write rd
+        logic        mask_count;           // vcpop, vfirst, viota, vid
+        logic        scalar_mask;          // vcpop, vfirst
+        logic        viota;
+        logic        slide1;               // vslide1up, vslide1down
+        logic        slide1up;
+        // The immediate is unsigned (shifts)
+        logic        shift;
+        // Datapath
+        // The adder subtracts: the second addend is inverted and the
+        // carry-in of each element is set (a + ~b + 1 = a - b)
+        logic        is_sub;
+        // The carry-in (borrow-in for a subtraction) of each element is
+        // its v0 bit (vadc, vsbc, and vmadc, vmsbc with vm = 0)
+        logic        use_carry_in;
+        // v0 is an operand, not a mask (vmerge, vadc, vsbc, vmadc, vmsbc)
+        logic        mask_is_data;
+        // vs2 is extended to SEW from 1/2 or 1/4 of it (vzext, vsext)
+        vext_sel_e   ext_sel;
+        // The extension copies the sign (vsext, signed widening add/subtract)
+        logic        ext_signed;
+        // vs2 already has EEW = 2*SEW and is not extended (vwadd.w*, vwsub.w*)
+        logic        src2_wide;
+        // The AND and OR invert their second operand (vmandn, vmorn)
+        logic        logic_inv_b;
+        // The AND, OR and XOR invert their result (vmnand, vmnor, vmxnor)
+        logic        logic_inv_out;
+    } vector_ctrl_t;
+
     typedef struct packed {
         // AMO operation select (one-hot, AMONOP when unused)
         iTypeAtomic_e amo_op;
@@ -299,6 +377,8 @@ package RS5_pkg;
         iTypeZbkb_e  zbkb_op;
         // Vector operation select (VNOP when unused)
         iTypeVector_e vector_op;
+        // Vector control decoded with it ('0 when unused)
+        vector_ctrl_t vctrl;
         // Pipeline status
         logic        hazard;
         logic        killed;
@@ -378,34 +458,6 @@ package RS5_pkg;
         logic        csr_rd_uses_rs1;
         logic        csr_wr_uses_rs1;
     } exec_ctrl_t;
-
-    /* Integer extension of a vector source: none, or from 1/2 or 1/4 of SEW */
-    typedef enum logic [1:0] {
-        EXT_NONE, EXT_VF2, EXT_VF4
-    } vext_sel_e;
-
-    /* Vector control decoded once in vectorUnit, from the operation and vm. */
-    /* The instructions not implemented yet add their fields here.          */
-    typedef struct packed {
-        // The adder subtracts: the second addend is inverted and the
-        // carry-in of each element is set (a + ~b + 1 = a - b)
-        logic        is_sub;
-        // The carry-in (borrow-in for a subtraction) of each element is
-        // its v0 bit (vadc, vsbc, and vmadc, vmsbc with vm = 0)
-        logic        use_carry_in;
-        // v0 is an operand, not a mask (vmerge, vadc, vsbc, vmadc, vmsbc)
-        logic        mask_is_data;
-        // vs2 is extended to SEW from 1/2 or 1/4 of it (vzext, vsext)
-        vext_sel_e   ext_sel;
-        // The extension copies the sign (vsext, signed widening add/subtract)
-        logic        ext_signed;
-        // vs2 already has EEW = 2*SEW and is not extended (vwadd.w*, vwsub.w*)
-        logic        src2_wide;
-        // The AND and OR invert their second operand (vmandn, vmorn)
-        logic        logic_inv_b;
-        // The AND, OR and XOR invert their result (vmnand, vmnor, vmxnor)
-        logic        logic_inv_out;
-    } vector_ctrl_t;
 
     typedef struct packed {
         logic        valid;

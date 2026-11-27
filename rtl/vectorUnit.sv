@@ -37,7 +37,10 @@ module vectorUnit
 
     input   logic [31:0]           instruction_i,
     input   logic                  enable_i,
+    /* Only passed to the ALU and the CSRs: the vector unit reads the */
+    /* control decoded with it in vectorDecode                         */
     input   iTypeVector_e          vector_operation_i,
+    input   vector_ctrl_t          vctrl_i,
 
     input   logic [31:0]           op1_scalar_i,
     input   logic [31:0]           op2_scalar_i,
@@ -68,20 +71,7 @@ module vectorUnit
     logic        vm;
     opCat_e      opCat;
     logic        op_vector, op_vload, op_vstore;
-    logic        accumulate_instruction;
-    logic        mask_instruction;
-    logic        mask_logical;
-    logic        set_first;
     logic        mask_full_result;
-    logic        mask_count;
-    logic        scalar_mask;
-    logic        multiply_instruction;
-    logic        reduction_instruction;
-    logic        widening_instruction;
-    logic        widening_multiply;
-    logic        integer_extension;
-    logic        narrowing_instruction;
-    logic        widening_reduction;
     logic        whole_reg_load_store;
     logic        whole_reg_instruction;
     logic        mask_load_store;
@@ -91,12 +81,8 @@ module vectorUnit
     logic        multiply_instruction_r;
     logic        reduction_instruction_r;
     logic        widening_multiply_r;
-    logic        widening_accumulate;
     logic        widening_accumulate_r;
     logic        widening_reduction_r;
-
-    /* Control decoded once from the operation (fields are added per package) */
-    vector_ctrl_t vctrl;
 
     vew_e   vsew, vsew_effective;
     vlmul_e vlmul, vlmul_effective;
@@ -141,94 +127,24 @@ module vectorUnit
     assign zimm     = {instruction_i[30:20]};
     assign opCat    = opCat_e'(instruction_i[14:12]);
 
-    assign op_vload  = enable_i && (vector_operation_i == VLD);
-    assign op_vstore = enable_i && (vector_operation_i == VST);
-    assign op_vector = enable_i && !(vector_operation_i == VLD) && !(vector_operation_i == VST);
+    assign op_vload  = enable_i && vctrl_i.load;
+    assign op_vstore = enable_i && vctrl_i.store;
+    assign op_vector = enable_i && !vctrl_i.load && !vctrl_i.store;
 
-    assign accumulate_instruction = (vector_operation_i inside {VMACC, VNMSAC, VMADD, VNMSUB});
-    assign multiply_instruction   = (vector_operation_i inside {VMUL, VMULH, VMULHSU, VMULHU} | accumulate_instruction | widening_multiply);
-    assign reduction_instruction  = is_reduction(vector_operation_i);
-    /* Widening: the destination has EEW = 2*SEW and EMUL = 2*LMUL. The */
-    /* widening multiply and multiply-add write both destination        */
-    /* registers of a source register from one product (hold_widening); */
-    /* the widening add and subtract extend their sources and iterate   */
-    /* over the destination                                             */
-    assign widening_multiply      = (vector_operation_i inside {VWMUL, VWMULU, VWMULSU,
-                                                                VWMACCU, VWMACC, VWMACCSU, VWMACCUS});
-    assign widening_instruction   = widening_multiply || (vector_operation_i inside {VWADDU, VWADD, VWSUBU, VWSUB,
-                                                                                      VWADDU_W, VWADD_W, VWSUBU_W, VWSUB_W});
-    assign integer_extension      = (vector_operation_i inside {VZEXT, VSEXT});
-    /* Narrowing: vs2 has EEW = 2*SEW and EMUL = 2*LMUL; the lanes compute at */
-    /* 2*SEW over the source registers, and the low half of each element   */
-    /* is written to one half of the destination register                  */
-    assign narrowing_instruction  = (vector_operation_i inside {VNSRL, VNSRA});
-    assign widening_accumulate    = (vector_operation_i inside {VWMACCU, VWMACC, VWMACCSU, VWMACCUS});
-    /* The widening sum reductions extend vs2 and reduce it at 2*SEW */
-    assign widening_reduction     = (vector_operation_i inside {VWREDSUMU, VWREDSUM});
     assign whole_reg_load_store   = (instruction_i[24:20] == 5'b01000 && (op_vload || op_vstore) && instruction_i[27:26] == 2'b00);
     assign mask_load_store        = (instruction_i[24:20] == 5'b01011 && (op_vload || op_vstore) && instruction_i[27:26] == 2'b00);
     /* Whole register loads/stores and vmv<nr>r ignore vl and vtype */
-    assign whole_reg_instruction  = whole_reg_load_store || (op_vector && vector_operation_i == VMVR);
-    assign mask_instruction       = is_mask_result(vector_operation_i);
-    /* Mask logical: one mask register from two, whatever the LMUL; they */
-    /* keep the tail through the compare merge with the old destination  */
-    assign mask_logical           = is_mask_logical(vector_operation_i);
-    /* vmsbf, vmsif and vmsof: one mask register from the mask register vs2 */
-    assign set_first              = is_set_first(vector_operation_i);
+    assign whole_reg_instruction  = whole_reg_load_store || (op_vector && vctrl_i.vmvr);
     /* Mask results computed for the whole register at once, on result_alu, */
     /* instead of element by element on result_alu_mask                     */
-    assign mask_full_result       = mask_logical || set_first;
-    /* vcpop, vfirst, viota and vid count the bits of the mask register vs2, */
-    /* one destination register part per cycle; vcpop and vfirst write rd   */
-    assign mask_count             = (vector_operation_i inside {VCPOP, VFIRST, VIOTA, VID});
-    assign scalar_mask            = (vector_operation_i inside {VCPOP, VFIRST});
+    assign mask_full_result       = vctrl_i.mask_logical || vctrl_i.set_first;
 
     /* Elements done per cycle: one destination register, or one source */
     /* register for the widening multiply, which writes two per cycle    */
-    assign elements_per_reg = widening_multiply ? (VLENB >> vsew) : (VLENB >> vsew_effective);
-
-    /* The adder computes a - b as a + ~b + 1. The magnitude compares and */
-    /* min/max subtract too, and the lanes take a >= b from the carry-out */
-    assign vctrl.is_sub       = (vector_operation_i inside {VSUB, VRSUB, VNMSAC, VNMSUB, VSBC, VMSBC,
-                                                            VWSUBU, VWSUB, VWSUBU_W, VWSUB_W,
-                                                            VMSLTU, VMSLT, VMSLEU, VMSLE, VMSGTU, VMSGT,
-                                                            VMINU, VMIN, VMAXU, VMAX});
-
-    /* vadc, vsbc, and vmadc, vmsbc with vm = 0, take each element's carry */
-    /* or borrow from v0                                                    */
-    assign vctrl.use_carry_in = !vm && (vector_operation_i inside {VADC, VMADC, VSBC, VMSBC});
-
-    /* v0 is data, not a mask: every body element is written */
-    assign vctrl.mask_is_data = (vector_operation_i == VMERGE)
-                             || (VCarryEnable && (vector_operation_i inside {VADC, VMADC, VSBC, VMSBC}));
+    assign elements_per_reg = vctrl_i.widening_multiply ? (VLENB >> vsew) : (VLENB >> vsew_effective);
 
     logic vm_effective;
-    assign vm_effective = vm || vctrl.mask_is_data;
-
-    /* The sources are extended to the destination SEW: by 2 for the     */
-    /* widening add and subtract; for vzext and vsext, vs1 bit 1 is set  */
-    /* for the extension by 2 (00110, 00111) and clear for the extension */
-    /* by 4 (00100, 00101)                                               */
-    vext_sel_e ext_sel;
-    always_comb begin
-        if (integer_extension) begin
-            if (rs1[1])
-                ext_sel = EXT_VF2;
-            else
-                ext_sel = EXT_VF4;
-        end
-        else if ((widening_instruction && !widening_multiply) || widening_reduction || narrowing_instruction)
-            ext_sel = EXT_VF2;
-        else
-            ext_sel = EXT_NONE;
-    end
-
-    assign vctrl.ext_sel    = ext_sel;
-    assign vctrl.ext_signed = (vector_operation_i inside {VSEXT, VWADD, VWSUB, VWADD_W, VWSUB_W, VWREDSUM});
-    assign vctrl.src2_wide  = (vector_operation_i inside {VWADDU_W, VWADD_W, VWSUBU_W, VWSUB_W});
-
-    assign vctrl.logic_inv_b   = (vector_operation_i inside {VMANDN, VMORN});
-    assign vctrl.logic_inv_out = (vector_operation_i inside {VMNAND, VMNOR, VMXNOR});
+    assign vm_effective = vm || vctrl_i.mask_is_data;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
@@ -242,13 +158,13 @@ module vectorUnit
         end
         else if (!should_stall) begin
             if (next_state == V_EXEC) begin
-                accumulate_instruction_r <= accumulate_instruction;
-                mask_instruction_nr      <= mask_instruction;
-                multiply_instruction_r   <= multiply_instruction;
-                reduction_instruction_r  <= reduction_instruction;
-                widening_multiply_r      <= widening_multiply;
-                widening_accumulate_r    <= widening_accumulate;
-                widening_reduction_r     <= widening_reduction;
+                accumulate_instruction_r <= vctrl_i.accumulate;
+                mask_instruction_nr      <= vctrl_i.mask_result;
+                multiply_instruction_r   <= vctrl_i.multiply;
+                reduction_instruction_r  <= vctrl_i.reduction;
+                widening_multiply_r      <= vctrl_i.widening_multiply;
+                widening_accumulate_r    <= vctrl_i.widening_accumulate;
+                widening_reduction_r     <= vctrl_i.widening_reduction;
             end
             else begin
                 accumulate_instruction_r <= 1'b0;
@@ -274,6 +190,7 @@ module vectorUnit
         .reset_n                (reset_n),
         .is_vector_op_i         (enable_i),
         .vector_operation_i     (vector_operation_i),
+        .vset_i                 (vctrl_i.vset),
         .op1_scalar_i           (op1_scalar_i),
         .op2_scalar_i           (op2_scalar_i),
         .zimm                   (zimm),
@@ -318,7 +235,7 @@ module vectorUnit
 
     /* Widening: EEW = 2*SEW and EMUL = 2*LMUL must be legal (SEW <= 16, LMUL <= 4). */
     logic [4:0] vd_regs;
-    assign vd_regs = widening_instruction ? (lmul_ge1 ? {lmul_regs, 1'b0} : 5'd1) : {1'b0, lmul_regs};
+    assign vd_regs = vctrl_i.widening ? (lmul_ge1 ? {lmul_regs, 1'b0} : 5'd1) : {1'b0, lmul_regs};
 
     /* The destination may overlap a source of a narrower EEW (widening,  */
     /* extension) only in its highest-numbered part, and only when the    */
@@ -336,8 +253,8 @@ module vectorUnit
     always_comb begin
         vs2_regs     = {1'b0, lmul_regs};
         vs2_emul_ge1 = lmul_ge1;
-        if (integer_extension) begin
-            unique case (ext_sel)
+        if (vctrl_i.integer_extension) begin
+            unique case (vctrl_i.ext_sel)
                 EXT_VF2: begin
                     vs2_emul_ge1 = (vlmul inside {LMUL_2, LMUL_4, LMUL_8});
                     if (vs2_emul_ge1)
@@ -355,11 +272,11 @@ module vectorUnit
                 default: ;
             endcase
         end
-        else if (vctrl.src2_wide) begin
+        else if (vctrl_i.src2_wide) begin
             vs2_regs = vd_regs;
         end
         /* Narrowing: EMUL = 2*LMUL, one register when LMUL < 1 */
-        else if (narrowing_instruction) begin
+        else if (vctrl_i.narrowing) begin
             if (lmul_ge1)
                 vs2_regs = {lmul_regs, 1'b0};
             else
@@ -373,20 +290,18 @@ module vectorUnit
         return (dst > src) && ({1'b0, dst} < {1'b0, src} + {1'b0, src_regs});
     endfunction
 
-    logic arith_checked;
     logic vs1_is_vector;
     logic check_vd, check_vs2, check_vs1;
     logic arith_illegal;
 
-    assign arith_checked = !(vector_operation_i inside {VNOP, VSETVL, VSETVLI, VSETIVLI, VMVR, VMVXS, VMVSX, VLD, VST});
     assign vs1_is_vector = (opCat inside {OPIVV, OPMVV});
-    assign check_vd      = !(mask_instruction || reduction_instruction || scalar_mask);
+    assign check_vd      = !(vctrl_i.mask_result || vctrl_i.reduction || vctrl_i.scalar_mask);
     /* The mask logical, set-first and counting sources are single mask */
     /* registers                                                         */
-    assign check_vs2     = (vector_operation_i != VMV) && !mask_full_result && !mask_count;
+    assign check_vs2     = !vctrl_i.vmv && !mask_full_result && !vctrl_i.mask_count;
     /* In vzext, vsext and the mask bit instructions the vs1 field selects */
     /* the operation                                                       */
-    assign check_vs1     = vs1_is_vector && !reduction_instruction && !integer_extension && !mask_full_result && !mask_count;
+    assign check_vs1     = vs1_is_vector && !vctrl_i.reduction && !vctrl_i.integer_extension && !mask_full_result && !vctrl_i.mask_count;
 
     always_comb begin
         arith_illegal = 1'b0;
@@ -394,11 +309,11 @@ module vectorUnit
         if (check_vs2 && misaligned(rs2, vs2_regs))          arith_illegal = 1'b1;
         if (check_vs1 && misaligned(rs1, {1'b0, lmul_regs})) arith_illegal = 1'b1;
 
-        if (widening_instruction) begin
+        if (vctrl_i.widening) begin
             if (vsew != EW8 && vsew != EW16)                 arith_illegal = 1'b1;
             if (vlmul == LMUL_8)                             arith_illegal = 1'b1;
             /* vs2 of vwadd.w* and vwsub.w* has the destination EEW: it may overlap vd */
-            if (!vctrl.src2_wide && widening_overlap(rd, vd_regs, rs2, {1'b0, lmul_regs}, lmul_ge1))
+            if (!vctrl_i.src2_wide && widening_overlap(rd, vd_regs, rs2, {1'b0, lmul_regs}, lmul_ge1))
                                                              arith_illegal = 1'b1;
             if (vs1_is_vector && widening_overlap(rd, vd_regs, rs1, {1'b0, lmul_regs}, lmul_ge1))
                                                              arith_illegal = 1'b1;
@@ -406,7 +321,7 @@ module vectorUnit
 
         /* Narrowing: EEW = 2*SEW and EMUL = 2*LMUL of vs2 must be legal; vd may */
         /* overlap vs2 only in its lowest-numbered part                         */
-        if (narrowing_instruction) begin
+        if (vctrl_i.narrowing) begin
             if (vsew != EW8 && vsew != EW16)                 arith_illegal = 1'b1;
             if (vlmul == LMUL_8)                             arith_illegal = 1'b1;
             if (rd != rs2 && groups_overlap(rd, vd_regs, rs2, vs2_regs))
@@ -415,31 +330,32 @@ module vectorUnit
 
         /* The source EEW = SEW/f must be at least 8 */
         /* The widening sum reductions take any LMUL: vd is one element */
-        if (widening_reduction && vsew == EW32)              arith_illegal = 1'b1;
+        if (vctrl_i.widening_reduction && vsew == EW32)      arith_illegal = 1'b1;
 
-        if (integer_extension) begin
-            if (ext_sel == EXT_VF2 && vsew == EW8)           arith_illegal = 1'b1;
-            if (ext_sel == EXT_VF4 && vsew != EW32)          arith_illegal = 1'b1;
+        if (vctrl_i.integer_extension) begin
+            if (vctrl_i.ext_sel == EXT_VF2 && vsew == EW8)   arith_illegal = 1'b1;
+            if (vctrl_i.ext_sel == EXT_VF4 && vsew != EW32)  arith_illegal = 1'b1;
             if (widening_overlap(rd, vd_regs, rs2, vs2_regs, vs2_emul_ge1))
                                                              arith_illegal = 1'b1;
         end
 
         /* The mask logical sources and destination may overlap in any way; */
         /* set-first has the rule below                                       */
-        if (mask_instruction && !mask_full_result) begin
+        if (vctrl_i.mask_result && !mask_full_result) begin
             if (mask_dest_overlap(rd, rs2, {1'b0, lmul_regs}))                  arith_illegal = 1'b1;
             if (vs1_is_vector && mask_dest_overlap(rd, rs1, {1'b0, lmul_regs})) arith_illegal = 1'b1;
         end
 
         /* The set-first destination cannot be the source, nor v0 when masked */
-        if (set_first && (rd == rs2 || (!vm && rd == '0)))   arith_illegal = 1'b1;
+        if (vctrl_i.set_first && (rd == rs2 || (!vm && rd == '0)))
+                                                             arith_illegal = 1'b1;
 
         /* The viota destination group cannot overlap the source */
-        if (vector_operation_i == VIOTA && groups_overlap(rd, vd_regs, rs2, 5'd1))
+        if (vctrl_i.viota && groups_overlap(rd, vd_regs, rs2, 5'd1))
                                                              arith_illegal = 1'b1;
 
         /* vslide1up cannot write over its source */
-        if (vector_operation_i == VSLIDE1UP && groups_overlap(rd, {1'b0, lmul_regs}, rs2, {1'b0, lmul_regs}))
+        if (vctrl_i.slide1up && groups_overlap(rd, {1'b0, lmul_regs}, rs2, {1'b0, lmul_regs}))
                                                              arith_illegal = 1'b1;
     end
 
@@ -461,14 +377,14 @@ module vectorUnit
     /* Whole register and mask accesses (unit-stride, lumop 01000 and 01011) */
     /* are not checked here. Decoded from the instruction, not enable_i.     */
     assign mem_indexed = instruction_i[26];
-    assign mem_checked = (vector_operation_i inside {VLD, VST})
+    assign mem_checked = (vctrl_i.load || vctrl_i.store)
                       && !(instruction_i[27:26] == 2'b00 && instruction_i[24:20] inside {5'b01000, 5'b01011});
     assign mem_illegal = mem_checked && (
                             ((mem_indexed || mem_eew_is_sew) && misaligned(rd,  {1'b0, lmul_regs}))
                         ||  ( mem_indexed && mem_eew_is_sew  && misaligned(rs2, {1'b0, lmul_regs}))
                         );
 
-    assign illegal_cfg_o = (arith_checked && arith_illegal) || mem_illegal;
+    assign illegal_cfg_o = (vctrl_i.arith_checked && arith_illegal) || mem_illegal;
 
 //////////////////////////////////////////////////////////////////////////////
 // MASKs
@@ -484,7 +400,9 @@ module vectorUnit
     logic [VLEN-1:0] mask_source;
     logic            old_vd_valid;
 
-    assign mask_source = (mask_instruction && rd == '0 && old_vd_valid) ? third_operand : v0_mask;
+    /* old_vd_valid is set only by a mask instruction and cleared when it */
+    /* ends, so it implies vctrl_i.mask_result                            */
+    assign mask_source = (rd == '0 && old_vd_valid) ? third_operand : v0_mask;
 
     /* Active bits of a mask source (vmsbf, vmsif, vmsof): below vl and, when */
     /* masked, set in v0 (VLEN + 1 bits so vl = VLEN fits; truncated)          */
@@ -526,7 +444,7 @@ module vectorUnit
         unique case (state)
             V_IDLE:
                 if ((
-                    (op_vector && !(vector_operation_i inside {VNOP, VSETVL, VSETVLI, VSETIVLI}))
+                    (op_vector && vctrl_i.starts_exec)
                 ||  (op_vload || op_vstore)
                 ) && !hazard_detected)
                     next_state = V_EXEC;
@@ -540,7 +458,7 @@ module vectorUnit
                 ||  (vlmul_effective == LMUL_4  && cycle_count_vd < 4)
                 ||  (vlmul_effective == LMUL_8  && cycle_count_vd < 8)
                 /* vwredsum with LMUL = 8 reads each source register twice */
-                ||  (widening_reduction && vlmul == LMUL_8 && cycle_count_vd < 16)
+                ||  (vctrl_i.widening_reduction && vlmul == LMUL_8 && cycle_count_vd < 16)
                 )
                 && (!vector_process_done)
                 )
@@ -560,7 +478,7 @@ module vectorUnit
 //////////////////////////////////////////////////////////////////////////////
 
     always_comb begin
-        if (widening_instruction || widening_reduction || narrowing_instruction) begin
+        if (vctrl_i.widening || vctrl_i.widening_reduction || vctrl_i.narrowing) begin
             unique case (vsew)
                 EW8:
                     vsew_effective = EW16;
@@ -578,10 +496,10 @@ module vectorUnit
     end
 
     always_comb begin
-        if ((vector_operation_i inside {VMVXS, VMVSX}) || mask_full_result) begin
+        if (vctrl_i.vmvxs || vctrl_i.vmvsx || mask_full_result) begin
             vlmul_effective = LMUL_1;
         end
-        else if (vector_operation_i == VMVR) begin
+        else if (vctrl_i.vmvr) begin
             unique case (instruction_i[17:15])
                 3'h1:    vlmul_effective = LMUL_2;
                 3'h3:    vlmul_effective = LMUL_4;
@@ -600,7 +518,7 @@ module vectorUnit
         else if (mask_load_store) begin
             vlmul_effective = LMUL_1;
         end
-        else if (widening_instruction || widening_reduction || narrowing_instruction) begin
+        else if (vctrl_i.widening || vctrl_i.widening_reduction || vctrl_i.narrowing) begin
             unique case (vlmul)
                 LMUL_1:
                     vlmul_effective = LMUL_2;
@@ -649,7 +567,7 @@ module vectorUnit
         if (!reset_n)
             cycle_count_r <= 0;
         else if (!should_stall) begin
-            if (widening_multiply && (!hold || hold_widening))
+            if (vctrl_i.widening_multiply && (!hold || hold_widening))
                 cycle_count_r <= cycle_count_vd;
             else if (!hold)
                 cycle_count_r <= cycle_count;
@@ -702,7 +620,7 @@ module vectorUnit
     logic [3:0] src_reg_offset;
     logic [1:0] ext_slice;
     always_comb begin
-        unique case (ext_sel)
+        unique case (vctrl_i.ext_sel)
             EXT_VF2: begin
                 src_reg_offset = {1'b0, cycle_count[3:1]};
                 ext_slice      = {1'b0, cycle_count[0]};
@@ -721,12 +639,12 @@ module vectorUnit
     /* The 2*SEW vs2 of vwadd.w*, vwsub.w* and the narrowing shifts is read */
     /* register by register and not extended                               */
     logic vs2_wide;
-    assign vs2_wide = vctrl.src2_wide || narrowing_instruction;
+    assign vs2_wide = vctrl_i.src2_wide || vctrl_i.narrowing;
 
     logic [3:0] src2_reg_offset;
     /* The mask source of vcpop, vfirst and viota is one register */
     always_comb begin
-        if (mask_count)
+        if (vctrl_i.mask_count)
             src2_reg_offset = '0;
         else if (vs2_wide)
             src2_reg_offset = cycle_count;
@@ -743,7 +661,7 @@ module vectorUnit
         if (op_vstore) begin
             vs1_addr = rd_addr;
         end
-        else if (vector_operation_i inside {VSLIDE1UP, VSLIDE1DOWN}) begin
+        else if (vctrl_i.slide1) begin
             vs1_addr = rs2_addr + 1;
         end
         else begin
@@ -751,27 +669,27 @@ module vectorUnit
         end
 
         // VS2 Address
-        if (accumulate_instruction) begin
+        if (vctrl_i.accumulate) begin
             if (!hold) begin
-                unique case (vector_operation_i)
-                    VMADD, VNMSUB: vs2_addr = rd_addr;
-                    default:       vs2_addr = rs2_addr;
-                endcase
+                if (vctrl_i.multiplies_vd)
+                    vs2_addr = rd_addr;
+                else
+                    vs2_addr = rs2_addr;
             end
             else begin
-                unique case (vector_operation_i)
-                    VMADD, VNMSUB: vs2_addr = rs2_addr - 1;
-                    default:       vs2_addr = vd_addr;
-                endcase
+                if (vctrl_i.multiplies_vd)
+                    vs2_addr = rs2_addr - 1;
+                else
+                    vs2_addr = vd_addr;
             end
         end
         /* Compares read the old destination on their first hold cycle */
-        else if (mask_instruction && hold) begin
+        else if (vctrl_i.mask_result && hold) begin
             vs2_addr = rd;
         end
         /* The widening multiply-add reads the old vd[2c] while it multiplies, */
         /* and vd[2c+1] in the hold_widening cycle, when it adds to vd[2c]     */
-        else if (vector_operation_i inside {VWMACCU, VWMACC, VWMACCSU, VWMACCUS} && hold) begin
+        else if (vctrl_i.widening_accumulate && hold) begin
             vs2_addr = vd_addr + hold_widening;
         end
         else begin
@@ -785,10 +703,10 @@ module vectorUnit
             vd_addr_r <= '0;
         end
         else if (!should_stall && (!hold || hold_widening)) begin
-            if (reduction_instruction || mask_instruction)
+            if (vctrl_i.reduction || vctrl_i.mask_result)
                 vd_addr <= rd;
             /* Narrowing: two source registers per destination register */
-            else if (narrowing_instruction)
+            else if (vctrl_i.narrowing)
                 vd_addr <= rd + (cycle_count_vd >> 1);
             else
                 vd_addr <= rd + cycle_count_vd;
@@ -803,7 +721,7 @@ module vectorUnit
     /* register (odd cycle_count_r) starts half a source register later  */
     logic [$bits(VLEN)-1:0] vl_write;
     always_comb begin
-        if (!(widening_multiply && cycle_count_r[0]))
+        if (!(vctrl_i.widening_multiply && cycle_count_r[0]))
             vl_write = vl_curr_reg;
         else if (vl_curr_reg > (elements_per_reg >> 1))
             vl_write = vl_curr_reg - (elements_per_reg >> 1);
@@ -815,8 +733,8 @@ module vectorUnit
         if (!reset_n) begin
             write_enable <= '0;
         end
-        else if (!should_stall && (state == V_EXEC) && (!hold || hold_widening) && !op_vstore && vector_operation_i != VMVXS && !scalar_mask) begin
-            if (reduction_instruction || vector_operation_i == VMVSX) begin
+        else if (!should_stall && (state == V_EXEC) && (!hold || hold_widening) && !op_vstore && !vctrl_i.vmvxs && !vctrl_i.scalar_mask) begin
+            if (vctrl_i.reduction || vctrl_i.vmvsx) begin
                 /* With vl = 0 they do not write the destination */
                 if (vl == '0)
                     write_enable <= '0;
@@ -828,12 +746,12 @@ module vectorUnit
                     endcase
                 end
             end
-            else if (whole_reg_instruction || mask_instruction) begin
+            else if (whole_reg_instruction || vctrl_i.mask_result) begin
                 write_enable <= '1;
             end
             /* Narrowing: the elements of source register cycle_count_r go to */
             /* half cycle_count_r[0] of the destination register, SEW each    */
-            else if (narrowing_instruction) begin
+            else if (vctrl_i.narrowing) begin
                 write_enable <= '0;
                 if (vsew_effective == EW16) begin
                     for (int i = 0; i < VLENB/2; i++)
@@ -900,7 +818,7 @@ module vectorUnit
     /* The widening add and subtract truncate the scalar to SEW and extend */
     /* it to 2*SEW, like their vector sources                              */
     always_comb begin
-        if (ext_sel == EXT_NONE) begin
+        if (vctrl_i.ext_sel == EXT_NONE) begin
             unique case (vsew)
                 EW8:     scalar_replicated = {(VLENB)  {op1_scalar_i[ 7:0]}};
                 EW16:    scalar_replicated = {(VLENB/2){op1_scalar_i[15:0]}};
@@ -909,15 +827,15 @@ module vectorUnit
         end
         else begin
             unique case (vsew)
-                EW8:     scalar_replicated = {(VLENB/2){{ 8{vctrl.ext_signed && op1_scalar_i[ 7]}}, op1_scalar_i[ 7:0]}};
-                default: scalar_replicated = {(VLENB/4){{16{vctrl.ext_signed && op1_scalar_i[15]}}, op1_scalar_i[15:0]}};
+                EW8:     scalar_replicated = {(VLENB/2){{ 8{vctrl_i.ext_signed && op1_scalar_i[ 7]}}, op1_scalar_i[ 7:0]}};
+                default: scalar_replicated = {(VLENB/4){{16{vctrl_i.ext_signed && op1_scalar_i[15]}}, op1_scalar_i[15:0]}};
             endcase
         end
     end
 
     always_comb begin
         // unsigned
-        if (vector_operation_i inside {VSRL, VSLL, VSRA, VNSRL, VNSRA}) begin
+        if (vctrl_i.shift) begin
             unique case (vsew_effective)
                 EW8:     imm_replicated = {(VLENB  ){ 3'h0, rs1}};
                 EW16:    imm_replicated = {(VLENB/2){11'h0, rs1}};
@@ -945,15 +863,15 @@ module vectorUnit
 
     /* vs2 of vwadd.w* and vwsub.w* is not extended, and neither is vs1[0] */
     /* of vwredsum, which already has EEW = 2*SEW                          */
-    assign vs2_ext_sel = vs2_wide           ? EXT_NONE : vctrl.ext_sel;
-    assign vs1_ext_sel = widening_reduction ? EXT_NONE : vctrl.ext_sel;
+    assign vs2_ext_sel = vs2_wide           ? EXT_NONE : vctrl_i.ext_sel;
+    assign vs1_ext_sel = vctrl_i.widening_reduction ? EXT_NONE : vctrl_i.ext_sel;
 
     vectorExtend #(
         .VLEN (VLEN)
     ) vectorExtendVs2 (
         .data_i       (vs2_data),
         .ext_sel_i    (vs2_ext_sel),
-        .ext_signed_i (vctrl.ext_signed),
+        .ext_signed_i (vctrl_i.ext_signed),
         .slice_i      (ext_slice),
         .vsew_i       (vsew_effective),
         .data_o       (vs2_extended)
@@ -966,7 +884,7 @@ module vectorUnit
     ) vectorExtendVs1 (
         .data_i       (vs1_data),
         .ext_sel_i    (vs1_ext_sel),
-        .ext_signed_i (vctrl.ext_signed),
+        .ext_signed_i (vctrl_i.ext_signed),
         .slice_i      (ext_slice),
         .vsew_i       (vsew_effective),
         .data_o       (vs1_extended)
@@ -987,7 +905,7 @@ module vectorUnit
         if (!reset_n) begin
             third_operand <= '0;
         end
-        else if (!should_stall && hold && !(mask_instruction && old_vd_valid)) begin
+        else if (!should_stall && hold && !old_vd_valid) begin
             third_operand <= vs2_data;
         end
     end
@@ -999,7 +917,7 @@ module vectorUnit
         else if (!should_stall) begin
             if (next_state == V_IDLE)
                 old_vd_valid <= 1'b0;
-            else if (mask_instruction && hold)
+            else if (vctrl_i.mask_result && hold)
                 old_vd_valid <= 1'b1;
         end
     end
@@ -1012,7 +930,7 @@ module vectorUnit
             if (op_vstore) begin
                 second_operand <= vs1_data;
             end
-            else if (op_vector && vector_operation_i inside {VSLIDE1UP, VSLIDE1DOWN}) begin
+            else if (op_vector && vctrl_i.slide1) begin
                 second_operand <= vs1_data;
             end
             else begin
@@ -1071,7 +989,7 @@ module vectorUnit
 
     /* The operations that extend their sources compute at the destination SEW */
     vew_e vsew_alu;
-    assign vsew_alu = (ext_sel == EXT_NONE) ? vsew : vsew_effective;
+    assign vsew_alu = (vctrl_i.ext_sel == EXT_NONE) ? vsew : vsew_effective;
 
     /* Constant during an instruction: registered when it starts, so that */
     /* the ALU takes them from flip-flops instead of from the decode of   */
@@ -1117,7 +1035,7 @@ module vectorUnit
         .third_operand         (third_operand),
         .scalar_operand        (op1_scalar_i),
         .vector_operation_i    (vector_operation_i),
-        .vctrl_i               (vctrl),
+        .vctrl_i               (vctrl_i),
         .cycle_count           (cycle_count),
         .cycle_count_r         (cycle_count_r),
         .vlmul                 (vlmul),
@@ -1164,9 +1082,9 @@ module vectorUnit
         end
         else if (!should_stall) begin
             op_vload_r              <= op_vload;
-            mask_instruction_r      <= mask_instruction;
+            mask_instruction_r      <= vctrl_i.mask_result;
             mask_full_result_r      <= mask_full_result;
-            narrowing_instruction_r <= narrowing_instruction;
+            narrowing_instruction_r <= vctrl_i.narrowing;
             vsew_effective_r        <= vsew_effective;
         end
     end
@@ -1190,7 +1108,7 @@ module vectorUnit
         end
         else if (!should_stall) begin
             compare_vm_r      <= vm_effective;
-            compare_v0_copy_r <= mask_instruction && rd == '0 && old_vd_valid;
+            compare_v0_copy_r <= rd == '0 && old_vd_valid;
         end
     end
 
@@ -1235,11 +1153,11 @@ module vectorUnit
 //////////////////////////////////////////////////////////////////////////////
 
     always_comb begin
-        if (vector_operation_i inside {VSETVL, VSETVLI, VSETIVLI}) begin
+        if (vctrl_i.vset) begin
             res_scalar_o   = vl_next;
             wr_en_scalar_o = 1'b1;
         end
-        else if (vector_operation_i == VMVXS) begin
+        else if (vctrl_i.vmvxs) begin
             /* SEW < XLEN is sign-extended */
             unique case (vsew_effective)
                 EW8:     res_scalar_o = {{24{first_operand[ 7]}}, first_operand[ 7:0]};
@@ -1249,7 +1167,7 @@ module vectorUnit
             wr_en_scalar_o = 1'b1;
         end
         /* vcpop and vfirst: valid in their last cycle */
-        else if (scalar_mask) begin
+        else if (vctrl_i.scalar_mask) begin
             res_scalar_o   = result_scalar_alu;
             wr_en_scalar_o = 1'b1;
         end

@@ -613,6 +613,7 @@ module execute
             .instruction_i          (instruction_i),
             .enable_i               (ctrl_i.is_vector && !exc_ilegal_vector),
             .vector_operation_i     (ctrl_i.vector_op),
+            .vctrl_i                (ctrl_i.vctrl),
             .op1_scalar_i           (rs1_data_i),
             .op2_scalar_i           (rs2_data_i),
             .hold_o                 (hold_vector),

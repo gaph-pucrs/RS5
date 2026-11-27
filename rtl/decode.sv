@@ -354,6 +354,7 @@ module decode
     iTypeVector_e vector_operation;
     logic         vector_invalid;
     logic         vector_uses_vtype;
+    vector_ctrl_t vector_ctrl;
 
     if (VEnable) begin : v_enable_decode_gen_on
         vectorDecode #(
@@ -371,13 +372,15 @@ module decode
             .instruction_operation_i (instruction_operation),
             .vector_operation_o      (vector_operation),
             .vector_invalid_o        (vector_invalid),
-            .vector_uses_vtype_o     (vector_uses_vtype)
+            .vector_uses_vtype_o     (vector_uses_vtype),
+            .vector_ctrl_o           (vector_ctrl)
         );
     end
     else begin : v_enable_decode_gen_off
         assign vector_operation  = VNOP;
         assign vector_invalid    = 1'b0;
         assign vector_uses_vtype = 1'b0;
+        assign vector_ctrl       = '0;
     end
 
 //////////////////////////////////////////////////////////////////////////////
@@ -812,6 +815,7 @@ module decode
 
         ctrl.amo_op          = amo_op_next;
         ctrl.vector_op       = vector_operation;
+        ctrl.vctrl           = vector_ctrl;
 
         // SHA2 sub-op
         unique case (instruction_operation)

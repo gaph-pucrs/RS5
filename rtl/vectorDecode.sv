@@ -43,7 +43,9 @@ module vectorDecode
 
     output  iTypeVector_e   vector_operation_o,
     output  logic           vector_invalid_o,
-    output  logic           vector_uses_vtype_o
+    output  logic           vector_uses_vtype_o,
+    /* Registered by the decoder with the operation */
+    output  vector_ctrl_t   vector_ctrl_o
 );
 
     logic [2:0] funct3;
@@ -403,5 +405,84 @@ module vectorDecode
 
     assign vector_uses_vtype_o = (vector_operation_o != VNOP) && !whole_reg_mem
                               && !(vector_operation_o inside {VSETVL, VSETVLI, VSETIVLI, VMVR});
+
+    ////////////////////////////////////////////////////////////////////////
+    // Vector control
+    ////////////////////////////////////////////////////////////////////////
+
+    /* The vector unit reads these flags, registered with the operation,  */
+    /* instead of decoding the operation in its execute cycle. VNOP gives */
+    /* '0, as the decoder bubbles.                                         */
+    iTypeVector_e op;
+    assign op = vector_operation_o;
+
+    always_comb begin
+        vector_ctrl_o = '0;
+
+        vector_ctrl_o.load                = (op == VLD);
+        vector_ctrl_o.store               = (op == VST);
+        vector_ctrl_o.vset                = (op inside {VSETVL, VSETVLI, VSETIVLI});
+        vector_ctrl_o.starts_exec         = !(op inside {VNOP, VSETVL, VSETVLI, VSETIVLI});
+        vector_ctrl_o.arith_checked       = !(op inside {VNOP, VSETVL, VSETVLI, VSETIVLI, VMVR, VMVXS, VMVSX, VLD, VST});
+        vector_ctrl_o.vmv                 = (op == VMV);
+        vector_ctrl_o.vmvr                = (op == VMVR);
+        vector_ctrl_o.vmvxs               = (op == VMVXS);
+        vector_ctrl_o.vmvsx               = (op == VMVSX);
+        vector_ctrl_o.accumulate          = (op inside {VMACC, VNMSAC, VMADD, VNMSUB});
+        vector_ctrl_o.multiplies_vd       = (op inside {VMADD, VNMSUB});
+        vector_ctrl_o.widening_multiply   = (op inside {VWMUL, VWMULU, VWMULSU, VWMACCU, VWMACC, VWMACCSU, VWMACCUS});
+        vector_ctrl_o.widening_accumulate = (op inside {VWMACCU, VWMACC, VWMACCSU, VWMACCUS});
+        vector_ctrl_o.multiply            = (op inside {VMUL, VMULH, VMULHSU, VMULHU})
+                                         || vector_ctrl_o.accumulate || vector_ctrl_o.widening_multiply;
+        vector_ctrl_o.widening            = vector_ctrl_o.widening_multiply
+                                         || (op inside {VWADDU, VWADD, VWSUBU, VWSUB, VWADDU_W, VWADD_W, VWSUBU_W, VWSUB_W});
+        vector_ctrl_o.reduction           = is_reduction(op);
+        vector_ctrl_o.widening_reduction  = (op inside {VWREDSUMU, VWREDSUM});
+        vector_ctrl_o.narrowing           = (op inside {VNSRL, VNSRA});
+        vector_ctrl_o.integer_extension   = (op inside {VZEXT, VSEXT});
+        vector_ctrl_o.mask_result         = is_mask_result(op);
+        vector_ctrl_o.mask_logical        = is_mask_logical(op);
+        vector_ctrl_o.set_first           = is_set_first(op);
+        vector_ctrl_o.mask_count          = (op inside {VCPOP, VFIRST, VIOTA, VID});
+        vector_ctrl_o.scalar_mask         = (op inside {VCPOP, VFIRST});
+        vector_ctrl_o.viota               = (op == VIOTA);
+        vector_ctrl_o.slide1              = (op inside {VSLIDE1UP, VSLIDE1DOWN});
+        vector_ctrl_o.slide1up            = (op == VSLIDE1UP);
+        vector_ctrl_o.shift               = (op inside {VSRL, VSLL, VSRA, VNSRL, VNSRA});
+
+        /* The adder computes a - b as a + ~b + 1. The magnitude compares and */
+        /* min/max subtract too, and the lanes take a >= b from the carry-out */
+        vector_ctrl_o.is_sub              = (op inside {VSUB, VRSUB, VNMSAC, VNMSUB, VSBC, VMSBC,
+                                                        VWSUBU, VWSUB, VWSUBU_W, VWSUB_W,
+                                                        VMSLTU, VMSLT, VMSLEU, VMSLE, VMSGTU, VMSGT,
+                                                        VMINU, VMIN, VMAXU, VMAX});
+        /* vadc, vsbc, and vmadc, vmsbc with vm = 0, take each element's carry */
+        /* or borrow from v0                                                    */
+        vector_ctrl_o.use_carry_in        = !vm && (op inside {VADC, VMADC, VSBC, VMSBC});
+        /* v0 is data, not a mask: every body element is written */
+        vector_ctrl_o.mask_is_data        = (op == VMERGE)
+                                         || (VCarryEnable && (op inside {VADC, VMADC, VSBC, VMSBC}));
+
+        /* The sources are extended to the destination SEW: by 2 for the     */
+        /* widening add and subtract; for vzext and vsext, vs1 bit 1 is set  */
+        /* for the extension by 2 (00110, 00111) and clear for the extension */
+        /* by 4 (00100, 00101)                                               */
+        if (vector_ctrl_o.integer_extension) begin
+            if (vs1[1])
+                vector_ctrl_o.ext_sel = EXT_VF2;
+            else
+                vector_ctrl_o.ext_sel = EXT_VF4;
+        end
+        else if ((vector_ctrl_o.widening && !vector_ctrl_o.widening_multiply)
+              || vector_ctrl_o.widening_reduction || vector_ctrl_o.narrowing)
+            vector_ctrl_o.ext_sel = EXT_VF2;
+        else
+            vector_ctrl_o.ext_sel = EXT_NONE;
+
+        vector_ctrl_o.ext_signed          = (op inside {VSEXT, VWADD, VWSUB, VWADD_W, VWSUB_W, VWREDSUM});
+        vector_ctrl_o.src2_wide           = (op inside {VWADDU_W, VWADD_W, VWSUBU_W, VWSUB_W});
+        vector_ctrl_o.logic_inv_b         = (op inside {VMANDN, VMORN});
+        vector_ctrl_o.logic_inv_out       = (op inside {VMNAND, VMNOR, VMXNOR});
+    end
 
 endmodule

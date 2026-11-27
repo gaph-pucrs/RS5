@@ -24,6 +24,8 @@ module vectorCSRs
 
     input   logic                   is_vector_op_i,
     input   iTypeVector_e           vector_operation_i,
+    /* vsetvl, vsetvli or vsetivli, decoded with the operation */
+    input   logic                   vset_i,
     input   logic [31:0]            op1_scalar_i,
     input   logic [31:0]            op2_scalar_i,
     input   logic [10:0]            zimm,
@@ -137,7 +139,7 @@ module vectorCSRs
             vlmul       <= LMUL_1;
             vl          <= '0;
         end
-        else if (is_vector_op_i && vector_operation_i inside {VSETVL, VSETVLI, VSETIVLI}) begin
+        else if (is_vector_op_i && vset_i) begin
             vill        <= cfg_error;
             vma         <= cfg_error ? 1'b0   : vma_next;
             vta         <= cfg_error ? 1'b0   : vta_next;
