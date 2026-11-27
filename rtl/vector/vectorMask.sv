@@ -41,7 +41,7 @@ module vectorMask
     input  logic                reset_n,
     input  logic                stall,
 
-    input  iTypeVector_e        vector_operation_i,
+    input  vmask_op_e           mask_op_i,
     input  vector_states_e      current_state,
     /* Destination register of the group (cycle_count_r, at most 7) */
     input  logic [2:0]          part_index_i,
@@ -95,10 +95,10 @@ module vectorMask
     /* vfirst counts the bits before the first active set bit, vid every bit */
     logic [VLEN-1:0] count_source;
     always_comb begin
-        unique case (vector_operation_i)
-            VFIRST:  count_source = ~before_incl;
-            VID:     count_source = '1;
-            default: count_source = set_bits;
+        unique case (mask_op_i)
+            MB_FIRST: count_source = ~before_incl;
+            MB_ID:    count_source = '1;
+            default:  count_source = set_bits;
         endcase
     end
 
@@ -173,7 +173,7 @@ module vectorMask
 
     /* vfirst is -1 without an active set bit */
     always_comb begin
-        if (vector_operation_i == VFIRST && !before_incl[VLEN-1])
+        if (mask_op_i == MB_FIRST && !before_incl[VLEN-1])
             result_scalar_o = '1;
         else
             result_scalar_o = 32'(total);
@@ -190,12 +190,12 @@ module vectorMask
             result_o <= '0;
         end
         else begin
-            unique case (vector_operation_i)
-                VMSBF:     result_o <= ~before_incl;
-                VMSIF:     result_o <= ~before_excl;
-                VMSOF:     result_o <=  before_incl & ~before_excl;
-                VIOTA,
-                VID:       result_o <= result_count;
+            unique case (mask_op_i)
+                MB_SBF:    result_o <= ~before_incl;
+                MB_SIF:    result_o <= ~before_excl;
+                MB_SOF:    result_o <=  before_incl & ~before_excl;
+                MB_IOTA,
+                MB_ID:     result_o <= result_count;
                 default:   result_o <= '0;
             endcase
         end

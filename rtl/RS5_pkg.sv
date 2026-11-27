@@ -293,6 +293,25 @@ package RS5_pkg;
         EXT_NONE, EXT_VF2, EXT_VF4
     } vext_sel_e;
 
+    /* Lane result (vectorLane) */
+    typedef enum logic [3:0] {
+        LANE_RES_ADD, LANE_RES_ACC, LANE_RES_AND, LANE_RES_OR, LANE_RES_XOR,
+        LANE_RES_SLL, LANE_RES_SRL, LANE_RES_SRA,
+        LANE_RES_MIN, LANE_RES_MINU, LANE_RES_MAX, LANE_RES_MAXU,
+        LANE_RES_MERGE, LANE_RES_DIV, LANE_RES_REM
+    } vlane_res_e;
+
+    /* ALU result (vectorALU) */
+    typedef enum logic [2:0] {
+        ALU_RES_LANES, ALU_RES_RED, ALU_RES_SECOND, ALU_RES_FIRST,
+        ALU_RES_MULT_LOW, ALU_RES_WMUL, ALU_RES_SLIDE, ALU_RES_MASK_BITS
+    } valu_res_e;
+
+    /* Mask bit instruction (vectorMask) */
+    typedef enum logic [2:0] {
+        MB_NONE, MB_SBF, MB_SIF, MB_SOF, MB_IOTA, MB_ID, MB_CPOP, MB_FIRST
+    } vmask_op_e;
+
     /* Vector control, decoded in vectorDecode from the operation and the */
     /* instruction and registered with them, so that the vector unit does */
     /* not decode the operation in its execute cycle.                     */
@@ -364,6 +383,30 @@ package RS5_pkg;
         logic        logic_inv_b;
         // The AND, OR and XOR invert their result (vmnand, vmnor, vmxnor)
         logic        logic_inv_out;
+        // ALU, lanes, reductions and mask bits
+        valu_res_e   alu_res;
+        logic [1:0]  mult_signed_mode;     // bit 0: vs2 signed, bit 1: vs1/rs1 signed
+        logic        div;                  // vdiv, vdivu, vrem, vremu
+        logic        div_signed;           // vdiv, vrem
+        vlane_res_e  lane_res;
+        // Compares: ((eq & cmp_use_eq) | (gt & cmp_use_gt)) ^ cmp_invert
+        logic        cmp_use_eq;
+        logic        cmp_use_gt;
+        logic        cmp_invert;
+        logic        cmp_signed;
+        logic        vmadc;
+        logic        vmsbc;
+        logic        lane_wmul;            // vwmul, vwmulu, vwmulsu
+        logic        mult_low;             // vmul and the multiply-add keep the low half
+        logic        rsub;                 // vrsub swaps the addends
+        logic        red_and;              // vredand, vredor
+        logic        red_or;               // vredor
+        logic        red_xor;              // vredxor
+        logic        red_sum;              // vredsum, vwredsum, vwredsumu
+        logic        red_minmax;           // vredmin, vredminu, vredmax, vredmaxu
+        logic        red_signed;           // vredmin, vredmax
+        logic        red_max;              // vredmax, vredmaxu
+        vmask_op_e   mask_op;
     } vector_ctrl_t;
 
     typedef struct packed {

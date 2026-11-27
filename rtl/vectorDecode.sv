@@ -483,6 +483,85 @@ module vectorDecode
         vector_ctrl_o.src2_wide           = (op inside {VWADDU_W, VWADD_W, VWSUBU_W, VWSUB_W});
         vector_ctrl_o.logic_inv_b         = (op inside {VMANDN, VMORN});
         vector_ctrl_o.logic_inv_out       = (op inside {VMNAND, VMNOR, VMXNOR});
+
+        /* ALU, lanes, reductions and mask bits */
+        unique case (op)
+            VREDXOR, VREDSUM, VREDMIN, VREDMINU, VREDMAX, VREDMAXU,
+            VREDAND, VREDOR, VWREDSUMU, VWREDSUM:
+                vector_ctrl_o.alu_res = ALU_RES_RED;
+            VMV, VMVSX:
+                vector_ctrl_o.alu_res = ALU_RES_SECOND;
+            VMVR, VZEXT, VSEXT:
+                vector_ctrl_o.alu_res = ALU_RES_FIRST;
+            VMUL, VMULH, VMULHU, VMULHSU:
+                vector_ctrl_o.alu_res = ALU_RES_MULT_LOW;
+            VWMUL, VWMULU, VWMULSU:
+                vector_ctrl_o.alu_res = ALU_RES_WMUL;
+            VSLIDE1UP, VSLIDE1DOWN:
+                vector_ctrl_o.alu_res = ALU_RES_SLIDE;
+            VMSBF, VMSIF, VMSOF, VIOTA, VID:
+                vector_ctrl_o.alu_res = ALU_RES_MASK_BITS;
+            default:
+                vector_ctrl_o.alu_res = ALU_RES_LANES;
+        endcase
+
+        unique case (op)
+            VMULH, VWMUL, VWMACC:        vector_ctrl_o.mult_signed_mode = 2'b11;
+            VMULHSU, VWMULSU, VWMACCUS:  vector_ctrl_o.mult_signed_mode = 2'b01;
+            VWMACCSU:                    vector_ctrl_o.mult_signed_mode = 2'b10;
+            default:                     vector_ctrl_o.mult_signed_mode = 2'b00;
+        endcase
+
+        vector_ctrl_o.div                 = (op inside {VDIV, VDIVU, VREM, VREMU});
+        vector_ctrl_o.div_signed          = (op inside {VDIV, VREM});
+
+        unique case (op)
+            VAND, VMAND, VMNAND, VMANDN:  vector_ctrl_o.lane_res = LANE_RES_AND;
+            VOR, VMOR, VMNOR, VMORN:      vector_ctrl_o.lane_res = LANE_RES_OR;
+            VXOR, VMXOR, VMXNOR:          vector_ctrl_o.lane_res = LANE_RES_XOR;
+            VSLL:                         vector_ctrl_o.lane_res = LANE_RES_SLL;
+            VSRL, VNSRL:                  vector_ctrl_o.lane_res = LANE_RES_SRL;
+            VSRA, VNSRA:                  vector_ctrl_o.lane_res = LANE_RES_SRA;
+            VMIN:                         vector_ctrl_o.lane_res = LANE_RES_MIN;
+            VMINU:                        vector_ctrl_o.lane_res = LANE_RES_MINU;
+            VMAX:                         vector_ctrl_o.lane_res = LANE_RES_MAX;
+            VMAXU:                        vector_ctrl_o.lane_res = LANE_RES_MAXU;
+            VMERGE:                       vector_ctrl_o.lane_res = LANE_RES_MERGE;
+            VDIV, VDIVU:                  vector_ctrl_o.lane_res = LANE_RES_DIV;
+            VREM, VREMU:                  vector_ctrl_o.lane_res = LANE_RES_REM;
+            VMACC, VNMSAC, VMADD, VNMSUB: vector_ctrl_o.lane_res = LANE_RES_ACC;
+            default:                      vector_ctrl_o.lane_res = LANE_RES_ADD;
+        endcase
+
+        /* vmsle[u] is ~gt: equal elements are never greater */
+        vector_ctrl_o.cmp_use_eq          = (op inside {VMSEQ, VMSNE, VMSLTU, VMSLT});
+        vector_ctrl_o.cmp_use_gt          = (op inside {VMSLTU, VMSLT, VMSLEU, VMSLE, VMSGTU, VMSGT});
+        vector_ctrl_o.cmp_invert          = (op inside {VMSNE, VMSLTU, VMSLT, VMSLEU, VMSLE});
+        vector_ctrl_o.cmp_signed          = (op inside {VMSLT, VMSLE, VMSGT});
+        vector_ctrl_o.vmadc               = (op == VMADC);
+        vector_ctrl_o.vmsbc               = (op == VMSBC);
+        vector_ctrl_o.lane_wmul           = (op inside {VWMUL, VWMULU, VWMULSU});
+        vector_ctrl_o.mult_low            = (op inside {VMUL, VMACC, VNMSAC, VMADD, VNMSUB});
+        vector_ctrl_o.rsub                = (op == VRSUB);
+
+        vector_ctrl_o.red_and             = (op inside {VREDAND, VREDOR});
+        vector_ctrl_o.red_or              = (op == VREDOR);
+        vector_ctrl_o.red_xor             = (op == VREDXOR);
+        vector_ctrl_o.red_sum             = (op inside {VREDSUM, VWREDSUMU, VWREDSUM});
+        vector_ctrl_o.red_minmax          = (op inside {VREDMIN, VREDMINU, VREDMAX, VREDMAXU});
+        vector_ctrl_o.red_signed          = (op inside {VREDMIN, VREDMAX});
+        vector_ctrl_o.red_max             = (op inside {VREDMAX, VREDMAXU});
+
+        unique case (op)
+            VMSBF:   vector_ctrl_o.mask_op = MB_SBF;
+            VMSIF:   vector_ctrl_o.mask_op = MB_SIF;
+            VMSOF:   vector_ctrl_o.mask_op = MB_SOF;
+            VIOTA:   vector_ctrl_o.mask_op = MB_IOTA;
+            VID:     vector_ctrl_o.mask_op = MB_ID;
+            VCPOP:   vector_ctrl_o.mask_op = MB_CPOP;
+            VFIRST:  vector_ctrl_o.mask_op = MB_FIRST;
+            default: vector_ctrl_o.mask_op = MB_NONE;
+        endcase
     end
 
 endmodule

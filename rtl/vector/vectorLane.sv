@@ -35,8 +35,7 @@ module vectorLane
     /* verilator lint_off UNUSEDSIGNAL */
     input  logic               enable_i,
     /* verilator lint_on  UNUSEDSIGNAL */
-    input  iTypeVector_e       vector_operation_i,
-    /* Only the fields of the adder are used here */
+    /* Only the fields of the lane are used here */
     /* verilator lint_off UNUSEDSIGNAL */
     input  vector_ctrl_t       vctrl_i,
     /* verilator lint_on  UNUSEDSIGNAL */
@@ -235,57 +234,35 @@ module vectorLane
     logic [1:0] carry_out_16b;
     logic       carry_out_32b;
 
+    /* ((eq & use_eq) | (gt & use_gt)) ^ invert gives every compare: */
+    /* vmseq eq, vmsne ~eq, vmsgt[u] gt, vmsle[u] ~gt and vmslt[u]    */
+    /* ~(eq | gt)                                                     */
+    logic [3:0] gt_8b;
+    logic [1:0] gt_16b;
+    logic       gt_32b;
+
     always_comb begin
-        unique case(vector_operation_i)
-            VMSNE:  begin
-                        result_comparison_8b  = ~equal_8b;
-                        result_comparison_16b = ~equal_16b;
-                        result_comparison_32b = ~equal_32b;
-                    end
-            VMSLTU: begin
-                        result_comparison_8b  = ~equal_8b  & ~greater_than_8b;
-                        result_comparison_16b = ~equal_16b & ~greater_than_16b;
-                        result_comparison_32b = ~equal_32b & ~greater_than_32b;
-                    end
-            VMSLT:  begin
-                        result_comparison_8b  = ~equal_8b  & ~greater_than_signed_8b;
-                        result_comparison_16b = ~equal_16b & ~greater_than_signed_16b;
-                        result_comparison_32b = ~equal_32b & ~greater_than_signed_32b;
-                    end
-            VMSLEU: begin
-                        result_comparison_8b  = equal_8b  | ~greater_than_8b;
-                        result_comparison_16b = equal_16b | ~greater_than_16b;
-                        result_comparison_32b = equal_32b | ~greater_than_32b;
-                    end
-            VMSLE:  begin
-                        result_comparison_8b  = equal_8b  | ~greater_than_signed_8b;
-                        result_comparison_16b = equal_16b | ~greater_than_signed_16b;
-                        result_comparison_32b = equal_32b | ~greater_than_signed_32b;
-                    end
-            VMSGTU: begin
-                        result_comparison_8b  = greater_than_8b;
-                        result_comparison_16b = greater_than_16b;
-                        result_comparison_32b = greater_than_32b;
-                    end
-            VMSGT : begin
-                        result_comparison_8b  = greater_than_signed_8b;
-                        result_comparison_16b = greater_than_signed_16b;
-                        result_comparison_32b = greater_than_signed_32b;
-                    end
-            default:begin
-                        result_comparison_8b  = equal_8b;
-                        result_comparison_16b = equal_16b;
-                        result_comparison_32b = equal_32b;
-                    end
-        endcase
+        if (vctrl_i.cmp_signed) begin
+            gt_8b  = greater_than_signed_8b;
+            gt_16b = greater_than_signed_16b;
+            gt_32b = greater_than_signed_32b;
+        end
+        else begin
+            gt_8b  = greater_than_8b;
+            gt_16b = greater_than_16b;
+            gt_32b = greater_than_32b;
+        end
+        result_comparison_8b  = ((equal_8b  & {4{vctrl_i.cmp_use_eq}}) | (gt_8b  & {4{vctrl_i.cmp_use_gt}})) ^ {4{vctrl_i.cmp_invert}};
+        result_comparison_16b = ((equal_16b & {2{vctrl_i.cmp_use_eq}}) | (gt_16b & {2{vctrl_i.cmp_use_gt}})) ^ {2{vctrl_i.cmp_invert}};
+        result_comparison_32b = ((equal_32b &    vctrl_i.cmp_use_eq  ) | (gt_32b &    vctrl_i.cmp_use_gt  )) ^    vctrl_i.cmp_invert;
     end
 
     /* v0 is the carry-in of vmadc/vmsbc, not a mask, so it is not ANDed */
     /* in as for the compares                                            */
     logic       is_vmadc, is_vmsbc;
 
-    assign is_vmadc = VCarryEnable && (vector_operation_i == VMADC);
-    assign is_vmsbc = VCarryEnable && (vector_operation_i == VMSBC);
+    assign is_vmadc = VCarryEnable && vctrl_i.vmadc;
+    assign is_vmsbc = VCarryEnable && vctrl_i.vmsbc;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
@@ -376,7 +353,6 @@ module vectorLane
     logic [31:0] mult_op_b_32b;
     logic [31:0] mult_result_32b;
 
-    logic widening_instruction;
     logic mult_low;
 
     always_comb begin
@@ -396,9 +372,7 @@ module vectorLane
         endcase
     end
 
-    assign widening_instruction = (vector_operation_i inside {VWMUL, VWMULU, VWMULSU});
-
-    assign mult_low = (vector_operation_i inside {VMUL, VMACC, VNMSAC, VMADD, VNMSUB} || widening_instruction);
+    assign mult_low = vctrl_i.mult_low || vctrl_i.lane_wmul;
 
     mul mul32b (
         .clk             (clk),
@@ -409,7 +383,7 @@ module vectorLane
         .signed_mode_i   (mult_signed_mode),
         .enable_i        (mult_enable),
         .mul_low_i       (mult_low),
-        .single_cycle_i  (vsew inside {EW8, EW16} || widening_instruction),
+        .single_cycle_i  (vsew inside {EW8, EW16} || vctrl_i.lane_wmul),
         .hold_o          (hold_mult),
         .result_o        (mult_result_32b)
     );
@@ -476,18 +450,18 @@ module vectorLane
         unique case (vsew)
             EW8:
                 for (int i = 0; i < 4; i++)
-                    if (widening_instruction)
+                    if (vctrl_i.lane_wmul)
                         result_mult[(16*i)+:16] = mult_result_8b[i][15:0];
-                    else if (vector_operation_i inside {VMUL, VMACC, VNMSAC, VMADD, VNMSUB})
+                    else if (vctrl_i.mult_low)
                         result_mult[(8*i)+:8]   = mult_result_8b[i][7:0];
                     else
                         result_mult[(8*i)+:8]   = mult_result_8b[i][15:8];
 
             EW16:
                 for (int i = 0; i < 2; i++)
-                    if (widening_instruction)
+                    if (vctrl_i.lane_wmul)
                         result_mult[(32*i)+:32] = mult_result_16b[i][31:0];
-                    else if (vector_operation_i inside {VMUL, VMACC, VNMSAC, VMADD, VNMSUB})
+                    else if (vctrl_i.mult_low)
                         result_mult[(16*i)+:16] = mult_result_16b[i][15:0];
                     else
                         result_mult[(16*i)+:16] = mult_result_16b[i][31:16];
@@ -523,7 +497,7 @@ module vectorLane
             .second_operand_i(second_operand),
             .vsew_i          (vsew),
             .enable_i        (div_enable),
-            .signed_i        (vector_operation_i inside {VDIV, VREM}),
+            .signed_i        (vctrl_i.div_signed),
             .hold_o          (hold_div),
             .div_result_o    (result_div),
             .rem_result_o    (result_rem)
@@ -549,29 +523,25 @@ module vectorLane
     logic [ 8:0] result_add_bytes[3:0];
     logic [31:0] result_add;
 
+    /* vrsub swaps the addends; the multiply-add adds the product to, or */
+    /* subtracts it from, vd or vs2                                     */
     always_comb begin
-        unique case (vector_operation_i)
-            VRSUB:   subtraend = first_operand;
-            VNMSAC,
-            VNMSUB:  subtraend = result_mult_r;
-            default: subtraend = second_operand;
-        endcase
+        if (vctrl_i.rsub) begin
+            subtraend     = first_operand;
+            summand_1     = second_operand;
+            summand_2_int = second_operand;
+        end
+        else if (vctrl_i.accumulate) begin
+            subtraend     = result_mult_r;
+            summand_1     = third_operand_r;
+            summand_2_int = result_mult_r;
+        end
+        else begin
+            subtraend     = second_operand;
+            summand_1     = first_operand;
+            summand_2_int = second_operand;
+        end
     end
-
-    always_comb begin
-         unique case (vector_operation_i)
-             VRSUB:   summand_1 = second_operand;
-             VNMSAC,
-             VMACC,
-             VMADD,
-             VNMSUB:  summand_1 = third_operand_r;
-             default: summand_1 = first_operand;
-         endcase
-     end
-
-    assign summand_2_int = (vector_operation_i inside {VMACC, VMADD})
-                           ? result_mult_r
-                           : second_operand;
 
     /* A subtraction inverts the second addend; its +1 is the carry-in */
     assign summand_2 = vctrl_i.is_sub ? ~subtraend : summand_2_int;
@@ -659,26 +629,22 @@ module vectorLane
             result_o <= '0;
         end
         else begin
-            unique case(vector_operation_i)
-                VAND, VMAND,
-                VMNAND, VMANDN:    result_o[(32*cycle)+:32] <= result_and;
-                VOR, VMOR,
-                VMNOR, VMORN:      result_o[(32*cycle)+:32] <= result_or;
-                VXOR, VMXOR,
-                VMXNOR:            result_o[(32*cycle)+:32] <= result_xor;
-                VSLL:              result_o[(32*cycle)+:32] <= result_sll;
-                VSRL, VNSRL:       result_o[(32*cycle)+:32] <= result_srl;
-                VSRA, VNSRA:       result_o[(32*cycle)+:32] <= result_sra;
-                VMIN:              result_o[(32*cycle)+:32] <= result_min;
-                VMINU:             result_o[(32*cycle)+:32] <= result_minu;
-                VMAX:              result_o[(32*cycle)+:32] <= result_max;
-                VMAXU:             result_o[(32*cycle)+:32] <= result_maxu;
-                VMERGE:            result_o[(32*cycle)+:32] <= result_merge;
-                VDIV, VDIVU:       result_o[(32*cycle)+:32] <= result_div;
-                VREM, VREMU:       result_o[(32*cycle)+:32] <= result_rem;
-                VMACC, VNMSAC,
-                VMADD, VNMSUB:     result_o[(32*cycle_r)+:32] <= result_add;
-                default:           result_o[(32*cycle)  +:32] <= result_add;
+            unique case (vctrl_i.lane_res)
+                LANE_RES_AND:   result_o[(32*cycle)+:32] <= result_and;
+                LANE_RES_OR:    result_o[(32*cycle)+:32] <= result_or;
+                LANE_RES_XOR:   result_o[(32*cycle)+:32] <= result_xor;
+                LANE_RES_SLL:   result_o[(32*cycle)+:32] <= result_sll;
+                LANE_RES_SRL:   result_o[(32*cycle)+:32] <= result_srl;
+                LANE_RES_SRA:   result_o[(32*cycle)+:32] <= result_sra;
+                LANE_RES_MIN:   result_o[(32*cycle)+:32] <= result_min;
+                LANE_RES_MINU:  result_o[(32*cycle)+:32] <= result_minu;
+                LANE_RES_MAX:   result_o[(32*cycle)+:32] <= result_max;
+                LANE_RES_MAXU:  result_o[(32*cycle)+:32] <= result_maxu;
+                LANE_RES_MERGE: result_o[(32*cycle)+:32] <= result_merge;
+                LANE_RES_DIV:   result_o[(32*cycle)+:32] <= result_div;
+                LANE_RES_REM:   result_o[(32*cycle)+:32] <= result_rem;
+                LANE_RES_ACC:   result_o[(32*cycle_r)+:32] <= result_add;
+                default:        result_o[(32*cycle)  +:32] <= result_add;
             endcase
         end
     end

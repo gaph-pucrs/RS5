@@ -22,7 +22,7 @@ module vectorSlide
     input  logic                        reset_n,
     input  logic                        stall,
 
-    input  iTypeVector_e                vector_operation_i,
+    input  logic                        slide1down_i,
     input  logic [VLEN-1:0]             first_operand,
     input  logic [31:0]                 second_operand,
     input  logic [31:0]                 scalar_operand,
@@ -205,7 +205,7 @@ module vectorSlide
         always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n)
             result_o <= '0;
-        else if (vector_operation_i == VSLIDE1DOWN)
+        else if (slide1down_i)
             result_o <= result_slide1down;
         else
             result_o <= result_slide1up;

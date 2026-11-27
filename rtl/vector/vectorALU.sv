@@ -53,7 +53,6 @@ module vectorALU
     input  logic [VLEN-1:0]             mask_active,
     /* verilator lint_on  UNUSEDSIGNAL */
 
-    input  iTypeVector_e                vector_operation_i,
     input  vector_ctrl_t                vctrl_i,
     input  vew_e                        vsew,
 
@@ -193,7 +192,7 @@ module vectorALU
             .reset_n           (reset_n),
             .stall             (stall),
             .enable_i          (reduction_instruction),
-            .vector_operation_i(vector_operation_i),
+            .vctrl_i           (vctrl_i),
             .widening_reduction(widening_reduction),
             .first_operand     (first_operand),
             .second_operand    (second_operand_reductions),
@@ -211,10 +210,7 @@ module vectorALU
 //////////////////////////////////////////////////////////////////////////////
 // Slides
 //////////////////////////////////////////////////////////////////////////////
-    logic            slide_instruction;
     logic [VLEN-1:0] result_slide;
-
-    assign slide_instruction = vector_operation_i inside {VSLIDE1UP, VSLIDE1DOWN};
 
     vectorSlide #(
             .VLEN (VLEN)
@@ -222,7 +218,7 @@ module vectorALU
             .clk               (clk),
             .reset_n           (reset_n),
             .stall             (stall),
-            .vector_operation_i(vector_operation_i),
+            .slide1down_i      (vctrl_i.slide1 && !vctrl_i.slide1up),
             .first_operand     (first_operand),
             .second_operand    (second_operand[31:0]),
             .scalar_operand    (scalar_operand),
@@ -240,8 +236,7 @@ module vectorALU
     logic            mask_bits_instruction;
     logic [VLEN-1:0] result_mask_bits;
 
-    assign mask_bits_instruction = is_set_first(vector_operation_i)
-                                || (vector_operation_i inside {VCPOP, VFIRST, VIOTA, VID});
+    assign mask_bits_instruction = vctrl_i.set_first || vctrl_i.mask_count;
 
     if (VMaskBitsEnable) begin : v_maskbits_gen_on
         vectorMask #(
@@ -250,7 +245,7 @@ module vectorALU
             .clk                (clk),
             .reset_n            (reset_n),
             .stall              (stall),
-            .vector_operation_i (vector_operation_i),
+            .mask_op_i          (vctrl_i.mask_op),
             .current_state      (current_state),
             .part_index_i       (cycle_count_r[2:0]),
             .vsew               (vsew),
@@ -269,23 +264,10 @@ module vectorALU
 // Multiplication_common
 //////////////////////////////////////////////////////////////////////////////
 
-    logic [1:0] mult_signed_mode;
     logic       ended_acc;
     logic       mult_enable;
 
-    always_comb begin
-        unique case (vector_operation_i)
-            /* Bit 0 is the sign of vs2 (first operand), bit 1 of vs1 or rs1 */
-            VMULH,   VWMUL,
-            VWMACC:           mult_signed_mode = 2'b11;
-            VMULHSU, VWMULSU,
-            VWMACCUS:         mult_signed_mode = 2'b01;
-            VWMACCSU:         mult_signed_mode = 2'b10;
-            default:          mult_signed_mode = 2'b00;
-        endcase
-    end
-
-    assign ended_acc = (vector_operation_i inside {VMACC, VNMSAC, VMADD, VNMSUB})
+    assign ended_acc = vctrl_i.accumulate
                         &&  (
                                 (vlmul == LMUL_1_2  && cycle_count > 1)
                             ||  (vlmul == LMUL_1    && cycle_count > 1)
@@ -309,7 +291,7 @@ module vectorALU
     logic div_enable;
 
     if (VDivEnable) begin : v_div_common_gen_on
-        assign div_enable = (vector_operation_i inside {VDIV, VDIVU, VREM, VREMU} && current_state == V_EXEC);
+        assign div_enable = (vctrl_i.div && current_state == V_EXEC);
     end
     else begin : v_div_common_gen_off
         assign div_enable = 1'b0;
@@ -333,12 +315,12 @@ module vectorALU
     /* bit instructions, computed in vectorMask.                            */
     /* The widening multiply-add keeps the lanes running in WM_HI, which */
     /* follows its hold_widening_o                                       */
-    assign enable_lane = current_state == V_EXEC && !(vector_operation_i inside {VNOP, VLD, VST}) && !(hold_widening_r && !widening_accumulate) && !hold_accumulation_r && !hold_mask_r && !reduction_instruction && !slide_instruction && !mask_bits_instruction;
+    assign enable_lane = current_state == V_EXEC && vctrl_i.starts_exec && !vctrl_i.load && !vctrl_i.store && !(hold_widening_r && !widening_accumulate) && !hold_accumulation_r && !hold_mask_r && !reduction_instruction && !vctrl_i.slide1 && !mask_bits_instruction;
 
     /* Lane inputs of the widening multiply-add: a widening multiply in */
     /* WM_MUL, then an add at 2*SEW of a product half and the old vd    */
     logic [VLEN-1:0] lane_first_operand, lane_second_operand;
-    iTypeVector_e    lane_operation;
+    vector_ctrl_t    lane_vctrl;
     vew_e            lane_vsew, vsew_wide;
     logic            lane_hold_widening;
 
@@ -349,27 +331,31 @@ module vectorALU
             vsew_wide = EW32;
     end
 
+    /* The widening multiply-add runs a widening multiply in WM_MUL and an */
+    /* add in WM_LO and WM_HI: its own lane fields are those of the add,   */
+    /* and WM_MUL sets lane_wmul                                           */
+    always_comb begin
+        lane_vctrl           = vctrl_i;
+        lane_vctrl.lane_wmul = vctrl_i.lane_wmul || (widening_accumulate && wmacc_phase == WM_MUL);
+    end
+
     always_comb begin
         if (!widening_accumulate) begin
-            lane_operation      = vector_operation_i;
             lane_vsew           = vsew;
             lane_first_operand  = first_operand;
             lane_second_operand = second_operand;
         end
         else if (wmacc_phase == WM_MUL) begin
-            lane_operation      = VWMUL;
             lane_vsew           = vsew;
             lane_first_operand  = first_operand;
             lane_second_operand = second_operand;
         end
         else if (wmacc_phase == WM_LO) begin
-            lane_operation      = VADD;
             lane_vsew           = vsew_wide;
             lane_first_operand  = result_lanes_mult[VLEN-1:0];
             lane_second_operand = third_operand;
         end
         else begin
-            lane_operation      = VADD;
             lane_vsew           = vsew_wide;
             lane_first_operand  = result_lanes_mult[(2*VLEN)-1:VLEN];
             lane_second_operand = third_operand;
@@ -396,13 +382,12 @@ module vectorALU
                 .mask_sew16_i      (mask_sew16[cycle_count_r][((LLEN/16)*i_lane)+:LLEN/16]),
                 .mask_sew32_i      (mask_sew32[cycle_count_r][((LLEN/32)*i_lane)+:LLEN/32]),
                 .enable_i          (enable_lane),
-                .vector_operation_i(lane_operation),
-                .vctrl_i           (vctrl_i),
+                .vctrl_i           (lane_vctrl),
                 .vsew              (lane_vsew),
                 .vm                (vm),
                 .mult_enable       (mult_enable),
                 .hold_widening     (lane_hold_widening),
-                .mult_signed_mode  (mult_signed_mode),
+                .mult_signed_mode  (vctrl_i.mult_signed_mode),
                 .div_enable        (div_enable),
                 .hold_o            (hold_lanes[i_lane]),
                 .result_mask_o     (result_lanes_mask[i_lane]),
@@ -479,44 +464,33 @@ module vectorALU
 
     logic [VLEN-1:0] first_operand_r;
     logic [VLEN-1:0] second_operand_r;
-    iTypeVector_e    vector_operation_r;
+    valu_res_e       alu_res_r;
     logic            hold_widening_2r;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
             first_operand_r    <= '0;
             second_operand_r   <= '0;
-            vector_operation_r <= VNOP;
+            alu_res_r          <= ALU_RES_LANES;
             hold_widening_2r   <= '0;
         end
         else begin
             first_operand_r    <= first_operand;
             second_operand_r   <= second_operand;
-            vector_operation_r <= vector_operation_i;
+            alu_res_r          <= vctrl_i.alu_res;
             hold_widening_2r   <= hold_widening_r;
         end
     end
 
     always_comb begin
-        unique case(vector_operation_r)
-            VREDXOR, VREDSUM,
-            VREDMIN, VREDMINU,
-            VREDMAX, VREDMAXU,
-            VREDAND, VREDOR,
-            VWREDSUMU,
-            VWREDSUM:          result_o = {'0, result_reductions};
-            VMV, VMVSX:        result_o = second_operand_r;
-            VMVR,
-            VZEXT, VSEXT:      result_o = first_operand_r;
-            VMUL, VMULH,
-            VMULHU, VMULHSU:   result_o = result_mult_low;
-            VWMUL, VWMULU,
-            VWMULSU:           result_o = (hold_widening_2r == 1'b1) ? result_lanes_mult[(2*VLEN)-1:VLEN] : result_lanes_mult[VLEN-1:0];
-            VSLIDE1UP,
-            VSLIDE1DOWN:       result_o = result_slide;
-            VMSBF, VMSIF,
-            VMSOF, VIOTA,
-            VID:               result_o = result_mask_bits;
+        unique case (alu_res_r)
+            ALU_RES_RED:       result_o = {'0, result_reductions};
+            ALU_RES_SECOND:    result_o = second_operand_r;
+            ALU_RES_FIRST:     result_o = first_operand_r;
+            ALU_RES_MULT_LOW:  result_o = result_mult_low;
+            ALU_RES_WMUL:      result_o = (hold_widening_2r == 1'b1) ? result_lanes_mult[(2*VLEN)-1:VLEN] : result_lanes_mult[VLEN-1:0];
+            ALU_RES_SLIDE:     result_o = result_slide;
+            ALU_RES_MASK_BITS: result_o = result_mask_bits;
             default:           result_o = result_lanes;
         endcase
     end

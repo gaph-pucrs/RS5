@@ -29,7 +29,10 @@ module vectorReductions
     input  logic                       enable_i,
     /* verilator lint_on UNUSEDSIGNAL  */
     input  logic                       stall,
-    input  iTypeVector_e               vector_operation_i,
+    /* Only the fields of the reductions are used here */
+    /* verilator lint_off UNUSEDSIGNAL */
+    input  vector_ctrl_t               vctrl_i,
+    /* verilator lint_on  UNUSEDSIGNAL */
     /* vwredsum, vwredsumu: each source register is reduced in two passes */
     input  logic                       widening_reduction,
 
@@ -236,7 +239,6 @@ module vectorReductions
         logic [VLEN-1:0]  active_bits;
         logic [VLEN-1:0]  inverted_operand;
         logic [31:0]      sew_bits;
-        logic             invert;
 
         always_comb begin
             for (int i = 0; i < VLENB; i++) begin
@@ -257,8 +259,7 @@ module vectorReductions
             endcase
         end
 
-        assign invert           = (vector_operation_i == VREDOR);
-        assign inverted_operand = first_operand ^ {VLEN{invert}};
+        assign inverted_operand = first_operand ^ {VLEN{vctrl_i.red_or}};
 
         logic [(VLENB/4)-1:0][31:0] and_operand;
         logic [(VLENB/4)-1:0][31:0] xor_operand;
@@ -274,7 +275,7 @@ module vectorReductions
             end
         end
 
-        assign and_accumulator = ((second_operand ^ {32{invert}}) & sew_bits) | ~sew_bits;
+        assign and_accumulator = ((second_operand ^ {32{vctrl_i.red_or}}) & sew_bits) | ~sew_bits;
         assign xor_accumulator =   second_operand                 & sew_bits;
 
         vectorReductionTree #(
@@ -351,18 +352,13 @@ module vectorReductions
         /* elements and the accumulator and comes out of the result; the    */
         /* identity of the inactive elements ('1 for minu) is the right one */
         /* after the transform.                                             */
-        logic        minmax_signed;
-        logic        minmax_max;
         logic [31:0] minmax_pattern;
-
-        assign minmax_signed = (vector_operation_i inside {VREDMIN, VREDMAX});
-        assign minmax_max    = (vector_operation_i inside {VREDMAX, VREDMAXU});
 
         always_comb begin
             unique case (vsew)
-                EW8:     minmax_pattern = {4{{8{minmax_max}}  ^ {minmax_signed, 7'b0}}};
-                EW16:    minmax_pattern = {2{{16{minmax_max}} ^ {minmax_signed, 15'b0}}};
-                default: minmax_pattern =     {32{minmax_max}} ^ {minmax_signed, 31'b0};
+                EW8:     minmax_pattern = {4{{8{vctrl_i.red_max}}  ^ {vctrl_i.red_signed, 7'b0}}};
+                EW16:    minmax_pattern = {2{{16{vctrl_i.red_max}} ^ {vctrl_i.red_signed, 15'b0}}};
+                default: minmax_pattern =     {32{vctrl_i.red_max}} ^ {vctrl_i.red_signed, 31'b0};
             endcase
         end
 
@@ -492,23 +488,15 @@ module vectorReductions
         end
 
         /* Operation */
-        logic       op_sum, op_minu, op_and;
-        logic       minmax_signed, minmax_max, invert;
         logic [2:0] boundary;
         logic [7:0] pattern_8b;
         logic [15:0] pattern_16b;
         logic [31:0] pattern, identity, sew_bits;
 
-        assign op_sum        = (vector_operation_i inside {VREDSUM, VWREDSUMU, VWREDSUM});
-        assign op_minu       = (vector_operation_i inside {VREDMIN, VREDMINU, VREDMAX, VREDMAXU});
-        assign op_and        = (vector_operation_i inside {VREDAND, VREDOR});
-        assign minmax_signed = (vector_operation_i inside {VREDMIN, VREDMAX});
-        assign minmax_max    = (vector_operation_i inside {VREDMAX, VREDMAXU});
-        assign invert        = (vector_operation_i == VREDOR);
-        assign identity      = {32{op_and || op_minu}};
+        assign identity = {32{vctrl_i.red_and || vctrl_i.red_minmax}};
 
-        assign pattern_8b  = {8{minmax_max  || invert}} ^ {minmax_signed, 7'b0};
-        assign pattern_16b = {16{minmax_max || invert}} ^ {minmax_signed, 15'b0};
+        assign pattern_8b  = {8{vctrl_i.red_max  || vctrl_i.red_or}} ^ {vctrl_i.red_signed, 7'b0};
+        assign pattern_16b = {16{vctrl_i.red_max || vctrl_i.red_or}} ^ {vctrl_i.red_signed, 15'b0};
 
         always_comb begin
             unique case (vsew)
@@ -524,7 +512,7 @@ module vectorReductions
                 end
                 default: begin
                     boundary = 3'b000;
-                    pattern  = {32{minmax_max || invert}} ^ {minmax_signed, 31'b0};
+                    pattern  = {32{vctrl_i.red_max || vctrl_i.red_or}} ^ {vctrl_i.red_signed, 31'b0};
                     sew_bits = 32'hFFFF_FFFF;
                 end
             endcase
@@ -564,11 +552,11 @@ module vectorReductions
         assign smaller = (VRedMinMaxEnable) ? simd_minu(operand_a, operand_b, boundary, vsew) : '0;
 
         always_comb begin
-            if (op_sum)
+            if (vctrl_i.red_sum)
                 step_result = sum;
-            else if (op_minu)
+            else if (vctrl_i.red_minmax)
                 step_result = smaller;
-            else if (op_and)
+            else if (vctrl_i.red_and)
                 step_result = (VRedLogicEnable) ? (operand_a & operand_b) : '0;
             else
                 step_result = (VRedLogicEnable) ? (operand_a ^ operand_b) : '0;
@@ -598,18 +586,16 @@ module vectorReductions
                 result_o <= result_multi_cycle;
             end
             else begin
-                unique case(vector_operation_i)
-                    VREDOR:   result_o <= result_redor;
-                    VREDXOR:  result_o <= result_redxor;
-                    VREDSUM,
-                    VWREDSUMU,
-                    VWREDSUM: result_o <= result_redsum;
-                    VREDMIN,
-                    VREDMINU,
-                    VREDMAX,
-                    VREDMAXU: result_o <= result_redminmax;
-                    default:  result_o <= result_redand;
-                endcase
+                if (vctrl_i.red_or)
+                    result_o <= result_redor;
+                else if (vctrl_i.red_xor)
+                    result_o <= result_redxor;
+                else if (vctrl_i.red_sum)
+                    result_o <= result_redsum;
+                else if (vctrl_i.red_minmax)
+                    result_o <= result_redminmax;
+                else
+                    result_o <= result_redand;
             end
         end
     end

@@ -37,8 +37,8 @@ module vectorUnit
 
     input   logic [31:0]           instruction_i,
     input   logic                  enable_i,
-    /* Only passed to the ALU and the CSRs: the vector unit reads the */
-    /* control decoded with it in vectorDecode                         */
+    /* Only passed to the CSRs: the vector unit reads the control */
+    /* decoded with it in vectorDecode                             */
     input   iTypeVector_e          vector_operation_i,
     input   vector_ctrl_t          vctrl_i,
 
@@ -1036,7 +1036,6 @@ module vectorUnit
         .second_operand        (second_operand),
         .third_operand         (third_operand),
         .scalar_operand        (op1_scalar_i),
-        .vector_operation_i    (vector_operation_i),
         .vctrl_i               (vctrl_i),
         .cycle_count           (cycle_count),
         .cycle_count_r         (cycle_count_r),
