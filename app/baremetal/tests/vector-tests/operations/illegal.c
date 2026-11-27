@@ -285,6 +285,13 @@ void TEST_CASE2(void) {
   VSET(16, e8, mf2);
   EXPECT_LEGAL(240, 0xb240b257); // vnsrl.wi v4, v4, 1 (source EMUL = 1, vd = vs2)
   EXPECT_LEGAL(241, 0xb250b257); // vnsrl.wi v4, v5, 1 (source EMUL = 1: any vs2)
+  VSET(16, e32, m8);
+  EXPECT_LEGAL(242, 0x6632a0d7); // vmand.mm v1, v3, v5 (LMUL ignored: any source)
+  EXPECT_LEGAL(243, 0x7e31a1d7); // vmxnor.mm v3, v3, v3 (vd = vs2 = vs1)
+  EXPECT_LEGAL(244, 0x6221a057); // vmandn.mm v0, v2, v3 (vd = v0, unmasked)
+  EXPECT_ILLEGAL(245, 0x6421a0d7); // vmand.mm with vm = 0 (reserved)
+  EXPECT_ILLEGAL(246, 0x7021a0d7); // vmorn.mm with vm = 0 (reserved)
+  EXPECT_ILLEGAL(247, 0x7c21a0d7); // vmxnor.mm with vm = 0 (reserved)
 }
 
 int main(void) {

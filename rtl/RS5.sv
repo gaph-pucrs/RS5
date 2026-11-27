@@ -340,7 +340,6 @@ module RS5
         .LLEN         (LLEN        ),
         .BUS_WIDTH    (BUS_WIDTH   ),
         .BRANCHPRED   (BRANCHPRED  ),
-        .VLogicEnable          (VLogicEnable         ),
         .VMinMaxEnable         (VMinMaxEnable        ),
         .VMergeEnable          (VMergeEnable         ),
         .VCarryEnable          (VCarryEnable         ),

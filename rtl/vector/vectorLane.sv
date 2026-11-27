@@ -17,7 +17,6 @@ module vectorLane
     import RS5_pkg::*;
 #(
     parameter int LLEN          = 32,
-    parameter bit VLogicEnable  = 1'b1,
     parameter bit VMinMaxEnable = 1'b1,
     parameter bit VMergeEnable  = 1'b1,
     parameter bit VCarryEnable  = 1'b1,
@@ -138,23 +137,19 @@ module vectorLane
 // Logical
 //////////////////////////////////////////////////////////////////////////////
 
+    /* Always present: the mask logical instructions, which have no class */
+    /* parameter, use them too. vmandn and vmorn invert the second        */
+    /* operand, vmnand, vmnor and vmxnor the result                       */
     logic [31:0] result_and;
     logic [31:0] result_or;
     logic [31:0] result_xor;
+    logic [31:0] logic_operand;
 
-    if (VLogicEnable) begin : v_logic_gen_on
-        always_comb begin
-            result_and = first_operand & second_operand;
-            result_or  = first_operand | second_operand;
-            result_xor = first_operand ^ second_operand;
-        end
-    end
-    else begin  : v_logic_gen_off
-        always_comb begin
-            result_and = '0;
-            result_or  = '0;
-            result_xor = '0;
-        end
+    always_comb begin
+        logic_operand = second_operand ^ {32{vctrl_i.logic_inv_b}};
+        result_and    = (first_operand & logic_operand ) ^ {32{vctrl_i.logic_inv_out}};
+        result_or     = (first_operand | logic_operand ) ^ {32{vctrl_i.logic_inv_out}};
+        result_xor    = (first_operand ^ second_operand) ^ {32{vctrl_i.logic_inv_out}};
     end
 
 //////////////////////////////////////////////////////////////////////////////
@@ -665,9 +660,12 @@ module vectorLane
         end
         else begin
             unique case(vector_operation_i)
-                VAND:              result_o[(32*cycle)+:32] <= result_and;
-                VOR:               result_o[(32*cycle)+:32] <= result_or;
-                VXOR:              result_o[(32*cycle)+:32] <= result_xor;
+                VAND, VMAND,
+                VMNAND, VMANDN:    result_o[(32*cycle)+:32] <= result_and;
+                VOR, VMOR,
+                VMNOR, VMORN:      result_o[(32*cycle)+:32] <= result_or;
+                VXOR, VMXOR,
+                VMXNOR:            result_o[(32*cycle)+:32] <= result_xor;
                 VSLL:              result_o[(32*cycle)+:32] <= result_sll;
                 VSRL, VNSRL:       result_o[(32*cycle)+:32] <= result_srl;
                 VSRA, VNSRA:       result_o[(32*cycle)+:32] <= result_sra;

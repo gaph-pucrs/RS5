@@ -20,7 +20,6 @@ module vectorUnit
     parameter int           VLEN                  = 64,
     parameter int           LLEN                  = 32,
     parameter int           BUS_WIDTH             = 32,
-    parameter bit           VLogicEnable          = 1'b1,
     parameter bit           VMinMaxEnable         = 1'b1,
     parameter bit           VMergeEnable          = 1'b1,
     parameter bit           VCarryEnable          = 1'b1,
@@ -70,6 +69,7 @@ module vectorUnit
     logic        op_vector, op_vload, op_vstore;
     logic        accumulate_instruction;
     logic        mask_instruction;
+    logic        mask_logical;
     logic        multiply_instruction;
     logic        reduction_instruction;
     logic        widening_instruction;
@@ -164,6 +164,9 @@ module vectorUnit
     /* Whole register loads/stores and vmv<nr>r ignore vl and vtype */
     assign whole_reg_instruction  = whole_reg_load_store || (op_vector && vector_operation_i == VMVR);
     assign mask_instruction       = is_mask_result(vector_operation_i);
+    /* Mask logical: one mask register from two, whatever the LMUL; they */
+    /* keep the tail through the compare merge with the old destination  */
+    assign mask_logical           = is_mask_logical(vector_operation_i);
 
     /* Elements done per cycle: one destination register, or one source */
     /* register for the widening multiply, which writes two per cycle    */
@@ -208,6 +211,9 @@ module vectorUnit
     assign vctrl.ext_sel    = ext_sel;
     assign vctrl.ext_signed = (vector_operation_i inside {VSEXT, VWADD, VWSUB, VWADD_W, VWSUB_W, VWREDSUM});
     assign vctrl.src2_wide  = (vector_operation_i inside {VWADDU_W, VWADD_W, VWSUBU_W, VWSUB_W});
+
+    assign vctrl.logic_inv_b   = (vector_operation_i inside {VMANDN, VMORN});
+    assign vctrl.logic_inv_out = (vector_operation_i inside {VMNAND, VMNOR, VMXNOR});
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
@@ -360,9 +366,10 @@ module vectorUnit
     assign arith_checked = !(vector_operation_i inside {VNOP, VSETVL, VSETVLI, VSETIVLI, VMVR, VMVXS, VMVSX, VLD, VST});
     assign vs1_is_vector = (opCat inside {OPIVV, OPMVV});
     assign check_vd      = !(mask_instruction || reduction_instruction);
-    assign check_vs2     = (vector_operation_i != VMV);
+    /* The mask logical sources are single mask registers */
+    assign check_vs2     = (vector_operation_i != VMV) && !mask_logical;
     /* In vzext and vsext the vs1 field selects the extension */
-    assign check_vs1     = vs1_is_vector && !reduction_instruction && !integer_extension;
+    assign check_vs1     = vs1_is_vector && !reduction_instruction && !integer_extension && !mask_logical;
 
     always_comb begin
         arith_illegal = 1'b0;
@@ -400,7 +407,8 @@ module vectorUnit
                                                              arith_illegal = 1'b1;
         end
 
-        if (mask_instruction) begin
+        /* The mask logical sources and destination may overlap in any way */
+        if (mask_instruction && !mask_logical) begin
             if (mask_dest_overlap(rd, rs2, {1'b0, lmul_regs}))                  arith_illegal = 1'b1;
             if (vs1_is_vector && mask_dest_overlap(rd, rs1, {1'b0, lmul_regs})) arith_illegal = 1'b1;
         end
@@ -540,7 +548,7 @@ module vectorUnit
     end
 
     always_comb begin
-        if (vector_operation_i inside {VMVXS, VMVSX}) begin
+        if ((vector_operation_i inside {VMVXS, VMVSX}) || mask_logical) begin
             vlmul_effective = LMUL_1;
         end
         else if (vector_operation_i == VMVR) begin
@@ -1058,7 +1066,6 @@ module vectorUnit
         .VLEN                  (VLEN                 ),
         .LLEN                  (LLEN                 ),
         .VLENB                 (VLENB                ),
-        .VLogicEnable          (VLogicEnable         ),
         .VMinMaxEnable         (VMinMaxEnable        ),
         .VRedLogicEnable       (VRedLogicEnable      ),
         .VRedMinMaxEnable      (VRedMinMaxEnable     ),
@@ -1107,6 +1114,7 @@ module vectorUnit
 
     logic   op_vload_r;
     logic   mask_instruction_r;
+    logic   mask_logical_r;
     logic   narrowing_instruction_r;
     vew_e   vsew_effective_r;
 
@@ -1114,12 +1122,14 @@ module vectorUnit
         if (!reset_n) begin
             op_vload_r              <= 1'b0;
             mask_instruction_r      <= '0;
+            mask_logical_r          <= 1'b0;
             narrowing_instruction_r <= 1'b0;
             vsew_effective_r        <= EW8;
         end
         else if (!should_stall) begin
             op_vload_r              <= op_vload;
             mask_instruction_r      <= mask_instruction;
+            mask_logical_r          <= mask_logical;
             narrowing_instruction_r <= narrowing_instruction;
             vsew_effective_r        <= vsew_effective;
         end
@@ -1135,6 +1145,7 @@ module vectorUnit
     logic [VLEN-1:0] compare_body;
     logic [VLEN-1:0] compare_active;
     logic [VLEN-1:0] result_compare;
+    logic [VLEN-1:0] result_mask_new;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
@@ -1150,7 +1161,10 @@ module vectorUnit
     /* Elements below vl (VLEN + 1 bits so vl = VLEN fits; truncated) */
     assign compare_body   = ~({(VLEN+1){1'b1}} << vl);
     assign compare_active = compare_body & (compare_vm_r ? '1 : (compare_v0_copy_r ? third_operand : v0_mask));
-    assign result_compare = (third_operand & ~compare_active) | (result_alu_mask & compare_active);
+    /* The mask logical results come from the lanes, the compares from */
+    /* the mask bits of the ALU                                         */
+    assign result_mask_new = mask_logical_r ? result_alu : result_alu_mask;
+    assign result_compare  = (third_operand & ~compare_active) | (result_mask_new & compare_active);
 
     /* The narrowing shifts write the low half of each 2*SEW result: packed */
     /* in VLEN/2 bits, in both halves of the result, and the write enable   */

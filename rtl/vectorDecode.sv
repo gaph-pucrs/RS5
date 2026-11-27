@@ -229,6 +229,15 @@ module vectorDecode
                                  : (vs1 == '0) ? VMVXS
                                  :              VNOP, F_VX};
             6'b010010:     opm = '{vxunary0,    F_V};
+            /* Mask logical only exists as .mm (OPMVV), unmasked */
+            6'b011000:     opm = '{vm ? VMANDN : VNOP, F_V};
+            6'b011001:     opm = '{vm ? VMAND  : VNOP, F_V};
+            6'b011010:     opm = '{vm ? VMOR   : VNOP, F_V};
+            6'b011011:     opm = '{vm ? VMXOR  : VNOP, F_V};
+            6'b011100:     opm = '{vm ? VMORN  : VNOP, F_V};
+            6'b011101:     opm = '{vm ? VMNAND : VNOP, F_V};
+            6'b011110:     opm = '{vm ? VMNOR  : VNOP, F_V};
+            6'b011111:     opm = '{vm ? VMXNOR : VNOP, F_V};
             6'b100000:     opm = '{VDIVU,       F_VX};
             6'b100001:     opm = '{VDIV,        F_VX};
             6'b100010:     opm = '{VREMU,       F_VX};

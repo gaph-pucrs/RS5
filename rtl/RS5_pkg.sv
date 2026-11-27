@@ -251,7 +251,7 @@ package RS5_pkg;
         // Fixed point (VFixedPointEnable)
         VSADDU, VSADD, VSSUBU, VSSUB, VAADDU, VAADD, VASUBU, VASUB,
         VSMUL, VSSRL, VSSRA, VNCLIPU, VNCLIP,
-        // Mask logical (VMaskLogicEnable)
+        // Mask logical
         VMAND, VMNAND, VMANDN, VMXOR, VMOR, VMNOR, VMORN, VMXNOR,
         // Mask bits (VMaskBitsEnable)
         VCPOP, VFIRST, VMSBF, VMSIF, VMSOF, VIOTA, VID,
@@ -264,10 +264,17 @@ package RS5_pkg;
         VST             // Vector store (was iType_e VSTORE)
     } iTypeVector_e;
 
-    /* Vector operations whose result is a mask (compares, carry/borrow-out) */
+    /* Mask logical: one mask register from two, whatever the LMUL */
+    function automatic logic is_mask_logical(iTypeVector_e op);
+        return op inside {VMAND, VMNAND, VMANDN, VMXOR, VMOR, VMNOR, VMORN, VMXNOR};
+    endfunction
+
+    /* Vector operations whose result is a mask (compares, carry/borrow-out, */
+    /* mask logical)                                                         */
     function automatic logic is_mask_result(iTypeVector_e op);
         return op inside {VMSEQ, VMSNE, VMSLTU, VMSLT, VMSLEU, VMSLE, VMSGTU, VMSGT,
-                          VMADC, VMSBC};
+                          VMADC, VMSBC}
+            || is_mask_logical(op);
     endfunction
 
     /* Vector reductions: they write a scalar result to element 0 of vd */
@@ -389,6 +396,10 @@ package RS5_pkg;
         logic        ext_signed;
         // vs2 already has EEW = 2*SEW and is not extended (vwadd.w*, vwsub.w*)
         logic        src2_wide;
+        // The AND and OR invert their second operand (vmandn, vmorn)
+        logic        logic_inv_b;
+        // The AND, OR and XOR invert their result (vmnand, vmnor, vmxnor)
+        logic        logic_inv_out;
     } vector_ctrl_t;
 
     typedef struct packed {

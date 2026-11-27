@@ -19,7 +19,6 @@ module vectorALU
     parameter int VLEN                  = 64,
     parameter int LLEN                  = 32,
     parameter int VLENB                 = 8,
-    parameter bit VLogicEnable          = 1'b1,
     parameter bit VMinMaxEnable         = 1'b1,
     parameter bit VRedLogicEnable       = 1'b1,
     parameter bit VRedMinMaxEnable      = 1'b1,
@@ -343,7 +342,6 @@ module vectorALU
         for (genvar i_lane = 0; i_lane < LANES; i_lane++) begin : LANE_LOOP
             vectorLane #(
                 .LLEN          (LLEN),
-                .VLogicEnable  (VLogicEnable),
                 .VMinMaxEnable (VMinMaxEnable),
                 .VMergeEnable  (VMergeEnable),
                 .VCarryEnable  (VCarryEnable),
