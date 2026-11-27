@@ -87,6 +87,7 @@ module vectorUnit
     vew_e   vsew, vsew_effective;
     vlmul_e vlmul, vlmul_effective;
     logic[$bits(VLEN )-1:0] vl, vl_curr_reg, vl_next_reg, vl_next;
+    logic [VLEN-1:0]        vl_bits;
     logic[$bits(VLENB)-1:0] elements_per_reg;
     logic[$bits(VLEN )-1:0] total_elements_processed;
     logic                   vector_process_done;
@@ -202,7 +203,8 @@ module vectorUnit
         .vsew                   (vsew),
         .vlmul                  (vlmul),
         .vl                     (vl),
-        .vl_next                (vl_next)
+        .vl_next                (vl_next),
+        .vl_bits                (vl_bits)
     );
 
 //////////////////////////////////////////////////////////////////////////////
@@ -404,10 +406,10 @@ module vectorUnit
     /* ends, so it implies vctrl_i.mask_result                            */
     assign mask_source = (rd == '0 && old_vd_valid) ? third_operand : v0_mask;
 
-    /* Active bits of a mask source (vmsbf, vmsif, vmsof): below vl and, when */
-    /* masked, set in v0 (VLEN + 1 bits so vl = VLEN fits; truncated)          */
+    /* Active bits of the mask source of the mask bit instructions: below */
+    /* vl and, when masked, set in v0                                      */
     logic [VLEN-1:0] mask_bits_active;
-    assign mask_bits_active = ~({(VLEN+1){1'b1}} << vl) & (vm ? '1 : v0_mask);
+    assign mask_bits_active = vl_bits & (vm ? '1 : v0_mask);
 
     always_comb begin
         for (int i = 0; i < 8; i++) begin
@@ -1112,8 +1114,8 @@ module vectorUnit
         end
     end
 
-    /* Elements below vl (VLEN + 1 bits so vl = VLEN fits; truncated) */
-    assign compare_body   = ~({(VLEN+1){1'b1}} << vl);
+    /* Elements below vl */
+    assign compare_body   = vl_bits;
     assign compare_active = compare_body & (compare_vm_r ? '1 : (compare_v0_copy_r ? third_operand : v0_mask));
     /* The mask logical and set-first results are whole registers, the */
     /* compares come from the mask bits of the ALU                      */

@@ -39,7 +39,9 @@ module vectorCSRs
     output  vew_e                   vsew,
     output  vlmul_e                 vlmul,
     output  logic[$bits(VLEN)-1:0]  vl,
-    output  logic[$bits(VLEN)-1:0]  vl_next
+    output  logic[$bits(VLEN)-1:0]  vl_next,
+    /* Bit i set for the elements i below vl, written with vl */
+    output  logic [VLEN-1:0]        vl_bits
 );
 
     logic [$bits(VLENB)-1:0] elementsPerRegister;
@@ -138,6 +140,7 @@ module vectorCSRs
             vsew        <= EW8;
             vlmul       <= LMUL_1;
             vl          <= '0;
+            vl_bits     <= '0;
         end
         else if (is_vector_op_i && vset_i) begin
             vill        <= cfg_error;
@@ -146,6 +149,8 @@ module vectorCSRs
             vsew        <= cfg_error ? EW8    : vsew_next;
             vlmul       <= cfg_error ? LMUL_1 : vlmul_next;
             vl          <= vl_next;
+            /* VLEN + 1 bits so vl = VLEN fits; truncated */
+            vl_bits     <= VLEN'(~({(VLEN+1){1'b1}} << vl_next));
         end
     end
 
