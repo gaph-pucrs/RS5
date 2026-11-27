@@ -73,6 +73,8 @@ module vectorUnit
     logic        mask_logical;
     logic        set_first;
     logic        mask_full_result;
+    logic        mask_count;
+    logic        scalar_mask;
     logic        multiply_instruction;
     logic        reduction_instruction;
     logic        widening_instruction;
@@ -122,6 +124,7 @@ module vectorUnit
 
     logic [4:0]       vd_addr, vd_addr_r;
     logic [VLEN-1:0]  result_alu, result_alu_mask, result_lsu, result;
+    logic [31:0]      result_scalar_alu;
     logic [VLENB-1:0] write_enable;
 
     assign hold = hold_alu | hold_lsu;
@@ -175,6 +178,10 @@ module vectorUnit
     /* Mask results computed for the whole register at once, on result_alu, */
     /* instead of element by element on result_alu_mask                     */
     assign mask_full_result       = mask_logical || set_first;
+    /* vcpop, vfirst, viota and vid count the bits of the mask register vs2, */
+    /* one destination register part per cycle; vcpop and vfirst write rd   */
+    assign mask_count             = (vector_operation_i inside {VCPOP, VFIRST, VIOTA, VID});
+    assign scalar_mask            = (vector_operation_i inside {VCPOP, VFIRST});
 
     /* Elements done per cycle: one destination register, or one source */
     /* register for the widening multiply, which writes two per cycle    */
@@ -373,12 +380,13 @@ module vectorUnit
 
     assign arith_checked = !(vector_operation_i inside {VNOP, VSETVL, VSETVLI, VSETIVLI, VMVR, VMVXS, VMVSX, VLD, VST});
     assign vs1_is_vector = (opCat inside {OPIVV, OPMVV});
-    assign check_vd      = !(mask_instruction || reduction_instruction);
-    /* The mask logical and set-first sources are single mask registers */
-    assign check_vs2     = (vector_operation_i != VMV) && !mask_full_result;
-    /* In vzext, vsext and the set-first instructions the vs1 field selects */
-    /* the operation                                                        */
-    assign check_vs1     = vs1_is_vector && !reduction_instruction && !integer_extension && !mask_full_result;
+    assign check_vd      = !(mask_instruction || reduction_instruction || scalar_mask);
+    /* The mask logical, set-first and counting sources are single mask */
+    /* registers                                                         */
+    assign check_vs2     = (vector_operation_i != VMV) && !mask_full_result && !mask_count;
+    /* In vzext, vsext and the mask bit instructions the vs1 field selects */
+    /* the operation                                                       */
+    assign check_vs1     = vs1_is_vector && !reduction_instruction && !integer_extension && !mask_full_result && !mask_count;
 
     always_comb begin
         arith_illegal = 1'b0;
@@ -425,6 +433,10 @@ module vectorUnit
 
         /* The set-first destination cannot be the source, nor v0 when masked */
         if (set_first && (rd == rs2 || (!vm && rd == '0)))   arith_illegal = 1'b1;
+
+        /* The viota destination group cannot overlap the source */
+        if (vector_operation_i == VIOTA && groups_overlap(rd, vd_regs, rs2, 5'd1))
+                                                             arith_illegal = 1'b1;
 
         /* vslide1up cannot write over its source */
         if (vector_operation_i == VSLIDE1UP && groups_overlap(rd, {1'b0, lmul_regs}, rs2, {1'b0, lmul_regs}))
@@ -712,8 +724,11 @@ module vectorUnit
     assign vs2_wide = vctrl.src2_wide || narrowing_instruction;
 
     logic [3:0] src2_reg_offset;
+    /* The mask source of vcpop, vfirst and viota is one register */
     always_comb begin
-        if (vs2_wide)
+        if (mask_count)
+            src2_reg_offset = '0;
+        else if (vs2_wide)
             src2_reg_offset = cycle_count;
         else
             src2_reg_offset = src_reg_offset;
@@ -800,7 +815,7 @@ module vectorUnit
         if (!reset_n) begin
             write_enable <= '0;
         end
-        else if (!should_stall && (state == V_EXEC) && (!hold || hold_widening) && !op_vstore && vector_operation_i != VMVXS) begin
+        else if (!should_stall && (state == V_EXEC) && (!hold || hold_widening) && !op_vstore && vector_operation_i != VMVXS && !scalar_mask) begin
             if (reduction_instruction || vector_operation_i == VMVSX) begin
                 /* With vl = 0 they do not write the destination */
                 if (vl == '0)
@@ -1125,7 +1140,8 @@ module vectorUnit
         .hold_o                (hold_alu),
         .hold_widening_o       (hold_widening),
         .result_mask_o         (result_alu_mask),
-        .result_o              (result_alu)
+        .result_o              (result_alu),
+        .result_scalar_o       (result_scalar_alu)
     );
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1230,6 +1246,11 @@ module vectorUnit
                 EW16:    res_scalar_o = {{16{first_operand[15]}}, first_operand[15:0]};
                 default: res_scalar_o =                           first_operand[31:0];
             endcase
+            wr_en_scalar_o = 1'b1;
+        end
+        /* vcpop and vfirst: valid in their last cycle */
+        else if (scalar_mask) begin
+            res_scalar_o   = result_scalar_alu;
             wr_en_scalar_o = 1'b1;
         end
         else begin

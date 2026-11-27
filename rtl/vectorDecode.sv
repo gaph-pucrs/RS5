@@ -88,7 +88,8 @@ module vectorDecode
             VREDAND, VREDOR, VREDXOR:               return VRedLogicEnable;
             VREDMINU, VREDMIN, VREDMAXU, VREDMAX:   return VRedMinMaxEnable;
             VREDSUM, VWREDSUMU, VWREDSUM:           return VRedSumEnable;
-            VMSBF, VMSIF, VMSOF:                    return VMaskBitsEnable;
+            VMSBF, VMSIF, VMSOF,
+            VCPOP, VFIRST, VIOTA, VID:              return VMaskBitsEnable;
             default:                                return 1'b1;
         endcase
     endfunction
@@ -209,16 +210,39 @@ module vectorDecode
     end
 
     /* VMUNARY0 (OPMVV) selects by vs1: vmsbf, vmsof and vmsif are 00001, */
-    /* 00010 and 00011; viota and vid (not implemented yet) are 10000 and */
-    /* 10001                                                              */
+    /* 00010 and 00011, viota is 10000 and vid, which requires vs2 = 0,   */
+    /* is 10001                                                           */
     iTypeVector_e vmunary0;
     always_comb begin
         unique case (vs1)
             5'b00001: vmunary0 = VMSBF;
             5'b00010: vmunary0 = VMSOF;
             5'b00011: vmunary0 = VMSIF;
+            5'b10000: vmunary0 = VIOTA;
+            5'b10001: vmunary0 = (vs2 == '0) ? VID : VNOP;
             default:  vmunary0 = VNOP;
         endcase
+    end
+
+    /* VWXUNARY0 (OPMVV) selects by vs1: vmv.x.s, unmasked, is 00000, and  */
+    /* vcpop and vfirst are 10000 and 10001. VRXUNARY0 (OPMVX) is vmv.s.x, */
+    /* unmasked and with vs2 = 0                                           */
+    iTypeVector_e vwxunary0;
+    always_comb begin
+        if (!is_mvv) begin
+            if (vm && vs2 == '0)
+                vwxunary0 = VMVSX;
+            else
+                vwxunary0 = VNOP;
+        end
+        else begin
+            unique case (vs1)
+                5'b00000: vwxunary0 = vm ? VMVXS : VNOP;
+                5'b10000: vwxunary0 = VCPOP;
+                5'b10001: vwxunary0 = VFIRST;
+                default:  vwxunary0 = VNOP;
+            endcase
+        end
     end
 
     funct6_decode_t opm;
@@ -235,14 +259,7 @@ module vectorDecode
             6'b000111:     opm = '{VREDMAX,     F_V};
             6'b001110:     opm = '{VSLIDE1UP,   F_X};
             6'b001111:     opm = '{VSLIDE1DOWN, F_X};
-            /* OPMVV (VWXUNARY0) selects by vs1: vmv.x.s is 00000,  */
-            /* vcpop and vfirst (not implemented yet) are 10000 and */
-            /* 10001.                                               */
-            /* OPMVX (VRXUNARY0) is vmv.s.x, which requires vs2 = 0 */
-            6'b010000:     opm = '{!vm        ? VNOP
-                                 : !is_mvv    ? ((vs2 == '0) ? VMVSX : VNOP)
-                                 : (vs1 == '0) ? VMVXS
-                                 :              VNOP, F_VX};
+            6'b010000:     opm = '{vwxunary0,   F_VX};
             6'b010010:     opm = '{vxunary0,    F_V};
             6'b010100:     opm = '{vmunary0,    F_V};
             /* Mask logical only exists as .mm (OPMVV), unmasked */
@@ -303,10 +320,12 @@ module vectorDecode
     end
 
     /* A masked instruction cannot write v0, unless it writes a mask */
-    /* (compares) or a scalar element (reductions)                   */
+    /* (compares) or a scalar element (reductions). vcpop and vfirst */
+    /* write the scalar register rd                                  */
     logic writes_v0_masked;
     assign writes_v0_masked = (opCat != OPCFG) && !vm && (vd == '0)
-                            && !(is_mask_result(decode_vector_opv) || is_reduction(decode_vector_opv));
+                            && !(is_mask_result(decode_vector_opv) || is_reduction(decode_vector_opv)
+                                 || (decode_vector_opv inside {VCPOP, VFIRST}));
 
     assign decode_vector_arith = (writes_v0_masked || !class_enabled(decode_vector_opv)) ? VNOP : decode_vector_opv;
 

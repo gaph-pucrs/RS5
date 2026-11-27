@@ -303,6 +303,25 @@ void TEST_CASE2(void) {
   EXPECT_ILLEGAL(255, 0x522220d7); // VMUNARY0 with vs1 = 00100 (reserved)
   VSET(16, e32, m8);
   EXPECT_LEGAL(256, 0x5230a0d7); // vmsbf.m v1, v3 (LMUL ignored: any source)
+  VSET(16, e8, m4);
+  EXPECT_LEGAL(257, 0x52882257); // viota.m v4, v8
+  EXPECT_LEGAL(258, 0x50982257); // viota.m v4, v9, v0.t (vs2 is one register)
+  EXPECT_ILLEGAL(259, 0x52482257); // viota.m v4, v4 (vd over vs2)
+  SKIP_ON_SAIL(EXPECT_ILLEGAL(260, 0x52782257)); // viota.m v4, v7 (vd group over vs2; Sail allows the highest-numbered part)
+  EXPECT_ILLEGAL(261, 0x528821d7); // viota.m v3, v8 (vd not aligned to LMUL)
+  EXPECT_ILLEGAL(262, 0x50882057); // viota.m v0, v8, v0.t (vd = v0, masked)
+  EXPECT_LEGAL(263, 0x5208a257); // vid.v v4
+  EXPECT_LEGAL(264, 0x5008a257); // vid.v v4, v0.t
+  EXPECT_ILLEGAL(265, 0x5218a257); // vid.v with vs2 = 1 (reserved)
+  EXPECT_ILLEGAL(266, 0x5208a2d7); // vid.v v5 (vd not aligned to LMUL)
+  EXPECT_ILLEGAL(267, 0x5008a057); // vid.v v0, v0.t (vd = v0, masked)
+  EXPECT_ILLEGAL(268, 0x52892257); // VMUNARY0 with vs1 = 10010 (reserved)
+  VSET(16, e32, m8);
+  EXPECT_LEGAL(269, 0x423825d7); // vcpop.m a1, v3 (LMUL ignored: any source)
+  EXPECT_LEGAL(270, 0x40282057); // vcpop.m x0, v2, v0.t (rd = x0, masked)
+  EXPECT_LEGAL(271, 0x4058a5d7); // vfirst.m a1, v5, v0.t
+  EXPECT_ILLEGAL(272, 0x422925d7); // VWXUNARY0 with vs1 = 10010 (reserved)
+  EXPECT_ILLEGAL(273, 0x402025d7); // vmv.x.s a1, v2 with vm = 0 (reserved)
 }
 
 int main(void) {

@@ -37,6 +37,10 @@ void TEST_CASE1(void) {
   EXPECT_ILLEGAL(24, 0x522120d7); // vmsof.m v1, v2 (VMaskBitsEnable)
   EXPECT_LEGAL(25, 0x6621a0d7); // vmand.mm v1, v2, v3 (no class parameter)
   EXPECT_LEGAL(26, 0x7e21a0d7); // vmxnor.mm v1, v2, v3 (no class parameter)
+  EXPECT_ILLEGAL(27, 0x422825d7); // vcpop.m a1, v2 (VMaskBitsEnable)
+  EXPECT_ILLEGAL(28, 0x4228a5d7); // vfirst.m a1, v2 (VMaskBitsEnable)
+  EXPECT_ILLEGAL(29, 0x522820d7); // viota.m v1, v2 (VMaskBitsEnable)
+  EXPECT_ILLEGAL(30, 0x5208a0d7); // vid.v v1 (VMaskBitsEnable)
 }
 
 int main(void) {

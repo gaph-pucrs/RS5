@@ -331,6 +331,22 @@ static inline uint32_t red_reference(red_op_t op, unsigned sew, int masked) {
     printf("PASSED.\n");                                                              \
   } while (0)
 
+// vcpop: MPOP_SAVE right before it keeps the source mask register, v0 and vl;
+// the reference is the number of active set bits below that vl
+#define MPOP_SAVE(vs2)                                                                \
+  do {                                                                                \
+    chk_vl = current_vl();                                                            \
+    asm volatile("vs1r.v " #vs2 ", (%0)" ::"r"(chk_src1) : "memory");                 \
+    asm volatile("vs1r.v v0, (%0)" ::"r"(chk_v0) : "memory");                         \
+  } while (0)
+
+static inline uint32_t mpop_reference(int masked) {
+  uint32_t count = 0;
+  for (unsigned long i = 0; i < chk_vl; i++)
+    count += chk_bit(chk_src1, i) && (!masked || chk_bit(chk_v0, i));
+  return count;
+}
+
 // Mask-producing compares: CMP_SAVE keeps the old destination before the
 // compare and CMP_VL takes its vl right after it. VMCMP_MASK then checks the
 // golden bits (written for 8 * nbytes elements) below that vl and the old

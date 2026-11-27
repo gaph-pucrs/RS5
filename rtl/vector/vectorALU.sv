@@ -68,7 +68,9 @@ module vectorALU
     output logic                        hold_o,
     output logic                        hold_widening_o,
     output logic [VLEN-1:0]             result_mask_o,
-    output logic [VLEN-1:0]             result_o
+    output logic [VLEN-1:0]             result_o,
+    /* vcpop and vfirst, valid in their last cycle */
+    output logic [31:0]                 result_scalar_o
 );
 
     localparam LANES = VLEN/LLEN;
@@ -238,7 +240,8 @@ module vectorALU
     logic            mask_bits_instruction;
     logic [VLEN-1:0] result_mask_bits;
 
-    assign mask_bits_instruction = is_set_first(vector_operation_i);
+    assign mask_bits_instruction = is_set_first(vector_operation_i)
+                                || (vector_operation_i inside {VCPOP, VFIRST, VIOTA, VID});
 
     if (VMaskBitsEnable) begin : v_maskbits_gen_on
         vectorMask #(
@@ -246,14 +249,20 @@ module vectorALU
         ) u_vector_mask (
             .clk                (clk),
             .reset_n            (reset_n),
+            .stall              (stall),
             .vector_operation_i (vector_operation_i),
+            .current_state      (current_state),
+            .part_index_i       (cycle_count_r[2:0]),
+            .vsew               (vsew),
             .source_i           (first_operand),
             .active_i           (mask_active),
-            .result_o           (result_mask_bits)
+            .result_o           (result_mask_bits),
+            .result_scalar_o    (result_scalar_o)
         );
     end
     else begin : v_maskbits_gen_off
         assign result_mask_bits = '0;
+        assign result_scalar_o  = '0;
     end
 
 //////////////////////////////////////////////////////////////////////////////
@@ -506,7 +515,8 @@ module vectorALU
             VSLIDE1UP,
             VSLIDE1DOWN:       result_o = result_slide;
             VMSBF, VMSIF,
-            VMSOF:             result_o = result_mask_bits;
+            VMSOF, VIOTA,
+            VID:               result_o = result_mask_bits;
             default:           result_o = result_lanes;
         endcase
     end
