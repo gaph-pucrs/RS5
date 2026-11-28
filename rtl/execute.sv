@@ -52,6 +52,7 @@ module execute
     parameter bit           VMaskBitsEnable       = 1'b1,
     parameter bit           VSlideEnable          = 1'b1,
     parameter bit           VGatherEnable         = 1'b1,
+    parameter bit           VFixedPointEnable     = 1'b1,
     parameter bit           VMultiCycleReductions = 1'b0
 )
 (
@@ -107,8 +108,10 @@ module execute
     /* verilator lint_off UNUSEDSIGNAL */
     input   logic [1:0]             mstatus_vs_i,
     input   logic                   vstart_nonzero_i,
+    input   logic [1:0]             vxrm_i,
     /* verilator lint_on UNUSEDSIGNAL */
     output  logic                   vector_dirty_o,
+    output  logic                   vxsat_set_o,
     output  logic [31:0]            pc_irq_o,
     output  logic [31:0]            pc_exc_o,
 
@@ -609,6 +612,7 @@ module execute
             .VMaskBitsEnable       (VMaskBitsEnable      ),
             .VSlideEnable          (VSlideEnable         ),
             .VGatherEnable         (VGatherEnable        ),
+            .VFixedPointEnable     (VFixedPointEnable    ),
             .VMultiCycleReductions (VMultiCycleReductions)
         ) vector (
             .clk                    (clk),
@@ -631,12 +635,15 @@ module execute
             .mem_write_data_o       (mem_write_data_vector),
             .mem_read_data_i        (mem_read_data_i),
             .res_scalar_o           (vector_scalar_result),
-            .wr_en_scalar_o         (vector_wr_en)
+            .wr_en_scalar_o         (vector_wr_en),
+            .vxrm_i                 (vxrm_i),
+            .vxsat_set_o            (vxsat_set_o)
         );
     end
     else begin : v_gen_off
         assign exc_ilegal_vector = 1'b0;
         assign vector_dirty_o    = 1'b0;
+        assign vxsat_set_o       = 1'b0;
         assign hold_vector  = '0;
         assign vector_wr_en = '0;
         assign vector_scalar_result     = '0;

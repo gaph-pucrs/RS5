@@ -582,6 +582,122 @@ static inline uint32_t vgroup_reference(vgroup_op_t op, unsigned sew, unsigned l
     printf("PASSED.\n");                                                              \
   } while (0)
 
+// Fixed point over register groups, at any VLEN. VFIX_PREP fills vd, vs2 and
+// v0 as VGROUP_PREP does, and the vs1 group with a second pattern. VFIX_RUN
+// clears vxsat, runs the instruction and reads vxsat right after it, so that
+// the read comes in the cycle after the instruction. VFIX_CMP checks every
+// element up to VLMAX, as VGROUP_CMP does, against vfix_reference with the
+// rounding mode vxrm (0 rnu, 1 rne, 2 rdn, 3 rod), and the vxsat read by
+// VFIX_RUN against the saturation of the active body elements. With
+// scalar_form, the second operand is scalar (x[rs1], or the immediate
+// sign-extended) truncated to SEW instead of the vs1 element.
+typedef enum { FIX_SADDU, FIX_SADD, FIX_SSUBU, FIX_SSUB,
+               FIX_AADDU, FIX_AADD, FIX_ASUBU, FIX_ASUB } vfix_op_t;
+
+static uint8_t vfix_src1[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+
+static inline uint32_t vfix_mask(unsigned sew) {
+  return (sew == 32) ? 0xffffffffu : ((1u << sew) - 1);
+}
+
+// v >> d rounded by vxrm, as roundoff in the spec; v shifts arithmetically
+static inline int64_t vfix_roundoff(int64_t v, unsigned d, unsigned vxrm) {
+  if (d == 0)
+    return v;
+  int64_t bit_d  = (v >> d) & 1;
+  int64_t bit_d1 = (v >> (d - 1)) & 1;
+  int64_t sticky = (d > 1) && ((v & ((1ll << (d - 1)) - 1)) != 0);
+  int64_t r;
+  switch (vxrm) {
+    case 0:  r = bit_d1; break;
+    case 1:  r = bit_d1 & (sticky | bit_d); break;
+    case 2:  r = 0; break;
+    default: r = !bit_d & (bit_d1 | sticky); break;
+  }
+  return (v >> d) + r;
+}
+
+// Element of vd from the vs2 element a and the second operand b, both SEW
+// bits zero-extended; *sat is set when the result saturates
+static inline uint32_t vfix_reference(vfix_op_t op, unsigned sew, uint32_t a, uint32_t b,
+                                      unsigned vxrm, int *sat) {
+  int64_t smax = (1ll << (sew - 1)) - 1;
+  int64_t smin = -(1ll << (sew - 1));
+  int64_t sa = chk_signed(a, sew);
+  int64_t sb = chk_signed(b, sew);
+  int64_t v;
+  *sat = 0;
+  switch (op) {
+    case FIX_SADDU:
+      v = (int64_t)a + b;
+      if (v > (int64_t)vfix_mask(sew)) { *sat = 1; v = vfix_mask(sew); }
+      break;
+    case FIX_SSUBU:
+      v = (int64_t)a - b;
+      // Sail 0.12 clips vssubu to 0 without setting vxsat (RVV 1.0 sets it)
+      if (v < 0) { SKIP_ON_SAIL(*sat = 1); v = 0; }
+      break;
+    case FIX_SADD:  v = sa + sb; break;
+    case FIX_SSUB:  v = sa - sb; break;
+    case FIX_AADDU: v = vfix_roundoff((int64_t)a + b, 1, vxrm); break;
+    case FIX_AADD:  v = vfix_roundoff(sa + sb, 1, vxrm); break;
+    case FIX_ASUBU: v = vfix_roundoff((int64_t)a - b, 1, vxrm); break;
+    default:        v = vfix_roundoff(sa - sb, 1, vxrm); break;
+  }
+  if (op == FIX_SADD || op == FIX_SSUB) {
+    if (v > smax) { *sat = 1; v = smax; }
+    if (v < smin) { *sat = 1; v = smin; }
+  }
+  return (uint32_t)v & vfix_mask(sew);
+}
+
+#define VFIX_PREP(lmul, vd, vs2, vs1)                                                 \
+  do {                                                                                \
+    VGROUP_PREP(lmul, vd, vs2);                                                       \
+    for (unsigned long i = 0; i < VREG_GROUP_MAX_BYTES; i++)                          \
+      vfix_src1[i] = (uint8_t)(0x3B * i + 0x80);                                      \
+    asm volatile("vsetvli t0, %0, e8, m1, ta, ma" ::"r"(-1) : "t0");                  \
+    asm volatile("vl1re8.v " #vs1 ", (%0)" ::"r"(vfix_src1) : "memory");              \
+    asm volatile("vsetvli t0, %0, e8, " #lmul ", ta, ma" ::"r"(-1) : "t0");           \
+    asm volatile("vle8.v " #vs1 ", (%0)" ::"r"(vfix_src1) : "memory");                \
+  } while (0)
+
+#define VFIX_RUN(got_vxsat, insn, ...)                                                \
+  asm volatile("csrwi vxsat, 0\n\t" insn "\n\tcsrr %0, vxsat"                         \
+               : "=r"(got_vxsat) : __VA_ARGS__)
+
+#define VFIX_CMP(casenum, op, sew, lmul, vd, scalar_form, scalar, masked, vxrm, got_vxsat) \
+  do {                                                                                \
+    chk_vl = current_vl();                                                            \
+    unsigned long vfix_vlmax = current_vlmax();                                       \
+    unsigned long vfix_sat = 0;                                                       \
+    asm volatile("vsetvli t0, %0, e8, " #lmul ", ta, ma" ::"r"(-1) : "t0");           \
+    asm volatile("vse8.v " #vd ", (%0)" ::"r"(chk_got) : "memory");                   \
+    printf("Checking the results of the test case %d:\n", casenum);                   \
+    for (unsigned long i = 0; i < vfix_vlmax; i++) {                                  \
+      uint32_t exp = chk_elem(vgroup_old, i, sew);                                    \
+      if (i < chk_vl && (!(masked) || chk_bit(chk_v0, i))) {                          \
+        int sat;                                                                      \
+        uint32_t b = chk_elem(vfix_src1, i, sew);                                     \
+        if (scalar_form)                                                              \
+          b = (uint32_t)(scalar) & vfix_mask(sew);                                    \
+        exp = vfix_reference(op, sew, chk_elem(vgroup_src, i, sew), b, vxrm, &sat);   \
+        vfix_sat |= sat;                                                              \
+      }                                                                               \
+      if (chk_elem(chk_got, i, sew) != exp) {                                         \
+        printf("Index %d FAILED. Got %x, expected %x.\n", i, chk_elem(chk_got, i, sew), exp); \
+        num_failed++;                                                                 \
+        return;                                                                       \
+      }                                                                               \
+    }                                                                                 \
+    if ((got_vxsat) != vfix_sat) {                                                    \
+      printf("FAILED. Got vxsat = %lx, expected vxsat = %lx.\n", (unsigned long)(got_vxsat), vfix_sat); \
+      num_failed++;                                                                   \
+      return;                                                                         \
+    }                                                                                 \
+    printf("PASSED.\n");                                                              \
+  } while (0)
+
 // vrgather.vv and vrgatherei16.vv: like VCMP, with the golden vector written
 // for a VLEN where every index is below VLMAX, but an active element whose
 // index (vs1, of EEW isew) is at or above VLMAX is 0. Checked up to the

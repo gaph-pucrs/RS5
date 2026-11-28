@@ -49,7 +49,8 @@ module decode
     parameter bit           VRedSumEnable    = 1'b1,
     parameter bit           VMaskBitsEnable  = 1'b1,
     parameter bit           VSlideEnable     = 1'b1,
-    parameter bit           VGatherEnable    = 1'b1
+    parameter bit           VGatherEnable    = 1'b1,
+    parameter bit           VFixedPointEnable = 1'b1
 )
 (
     input   logic           clk,
@@ -370,7 +371,8 @@ module decode
             .VRedSumEnable    (VRedSumEnable),
             .VMaskBitsEnable  (VMaskBitsEnable),
             .VSlideEnable     (VSlideEnable),
-            .VGatherEnable    (VGatherEnable)
+            .VGatherEnable    (VGatherEnable),
+            .VFixedPointEnable(VFixedPointEnable)
         ) vectorDecode1 (
             .instruction_i           (instruction_i),
             .instruction_operation_i (instruction_operation),

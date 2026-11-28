@@ -33,7 +33,8 @@ module vectorDecode
     parameter bit           VRedSumEnable    = 1'b1,
     parameter bit           VMaskBitsEnable  = 1'b1,
     parameter bit           VSlideEnable     = 1'b1,
-    parameter bit           VGatherEnable    = 1'b1
+    parameter bit           VGatherEnable    = 1'b1,
+    parameter bit           VFixedPointEnable = 1'b1
 )
 (
     /* The opcode (bits 6:0) is decoded by the decode stage, into instruction_operation_i */
@@ -97,6 +98,8 @@ module vectorDecode
             VSLIDEUP, VSLIDEDOWN,
             VSLIDE1UP, VSLIDE1DOWN:                 return VSlideEnable;
             VRGATHER, VRGATHEREI16, VCOMPRESS:      return VGatherEnable;
+            VSADDU, VSADD, VSSUBU, VSSUB,
+            VAADDU, VAADD, VASUBU, VASUB:           return VFixedPointEnable;
             default:                                return 1'b1;
         endcase
     endfunction
@@ -188,6 +191,10 @@ module vectorDecode
             6'b011101:     opi = '{VMSLE,  F_VXI};
             6'b011110:     opi = '{VMSGTU, F_XI};
             6'b011111:     opi = '{VMSGT,  F_XI};
+            6'b100000:     opi = '{VSADDU, F_VXI};
+            6'b100001:     opi = '{VSADD,  F_VXI};
+            6'b100010:     opi = '{VSSUBU, F_VX};
+            6'b100011:     opi = '{VSSUB,  F_VX};
             6'b100101:     opi = '{VSLL,   F_VXI};
             /* .vi is vmv<nr>r; .vv and .vx are vsmul, not implemented yet */
             6'b100111:     opi = '{vmvr_legal ? VMVR : VNOP, F_I};
@@ -268,6 +275,10 @@ module vectorDecode
             6'b000101:     opm = '{VREDMIN,     F_V};
             6'b000110:     opm = '{VREDMAXU,    F_V};
             6'b000111:     opm = '{VREDMAX,     F_V};
+            6'b001000:     opm = '{VAADDU,      F_VX};
+            6'b001001:     opm = '{VAADD,       F_VX};
+            6'b001010:     opm = '{VASUBU,      F_VX};
+            6'b001011:     opm = '{VASUB,       F_VX};
             6'b001110:     opm = '{VSLIDE1UP,   F_X};
             6'b001111:     opm = '{VSLIDE1DOWN, F_X};
             6'b010000:     opm = '{vwxunary0,   F_VX};
@@ -470,11 +481,14 @@ module vectorDecode
         vector_ctrl_o.gather_scalar       = (op == VRGATHER && opCat != OPIVV);
         vector_ctrl_o.compress            = (op == VCOMPRESS);
         vector_ctrl_o.shift               = (op inside {VSRL, VSLL, VSRA, VNSRL, VNSRA});
+        vector_ctrl_o.fixed_point         = (op inside {VSADDU, VSADD, VSSUBU, VSSUB, VAADDU, VAADD, VASUBU, VASUB});
+        vector_ctrl_o.fixed_signed        = (op inside {VSADD, VSSUB, VAADD, VASUB});
+        vector_ctrl_o.fixed_average       = (op inside {VAADDU, VAADD, VASUBU, VASUB});
 
         /* The adder computes a - b as a + ~b + 1. The magnitude compares and */
         /* min/max subtract too, and the lanes take a >= b from the carry-out */
         vector_ctrl_o.is_sub              = (op inside {VSUB, VRSUB, VNMSAC, VNMSUB, VSBC, VMSBC,
-                                                        VWSUBU, VWSUB, VWSUBU_W, VWSUB_W,
+                                                        VWSUBU, VWSUB, VWSUBU_W, VWSUB_W, VSSUBU, VSSUB, VASUBU, VASUB,
                                                         VMSLTU, VMSLT, VMSLEU, VMSLE, VMSGTU, VMSGT,
                                                         VMINU, VMIN, VMAXU, VMAX});
         /* vadc, vsbc, and vmadc, vmsbc with vm = 0, take each element's carry */

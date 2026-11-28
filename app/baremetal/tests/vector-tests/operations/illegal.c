@@ -360,6 +360,12 @@ void TEST_CASE2(void) {
   EXPECT_ILLEGAL(300, 0x5e542257); // vcompress.vm v4, v5, v8 (vs2 not aligned to LMUL)
   EXPECT_ILLEGAL(301, 0x5c642257); // vcompress.vm v4, v6, v8 with vm = 0
   EXPECT_LEGAL(302, 0x5e222057); // vcompress.vm v0, v2, v4
+  EXPECT_ILLEGAL(303, 0x8a61b257); // vssubu.vi v4, v6, 3 (no .vi form)
+  EXPECT_ILLEGAL(304, 0x8e61b257); // vssub.vi v4, v6, 3 (no .vi form)
+  EXPECT_ILLEGAL(305, 0x84220057); // vsadd.vv v0, v2, v4, v0.t (masked, vd = v0)
+  EXPECT_LEGAL(306, 0x86220057); // vsadd.vv v0, v2, v4
+  EXPECT_ILLEGAL(307, 0x24222057); // vaadd.vv v0, v2, v4, v0.t (masked, vd = v0)
+  EXPECT_LEGAL(308, 0x8e640257); // vssub.vv v4, v6, v8
 }
 
 int main(void) {

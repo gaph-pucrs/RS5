@@ -28,6 +28,7 @@ module vectorALU
     parameter bit VMergeEnable          = 1'b1,
     parameter bit VCarryEnable          = 1'b1,
     parameter bit VDivEnable            = 1'b1,
+    parameter bit VFixedPointEnable     = 1'b1,
     parameter bit VMultiCycleReductions = 1'b0
 ) (
     input  logic                        clk,
@@ -62,6 +63,8 @@ module vectorALU
 
     input  vector_ctrl_t                vctrl_i,
     input  vew_e                        vsew,
+    /* The rounding mode of the fixed-point instructions */
+    input  logic [1:0]                  vxrm_i,
     /* Byte shift and offset in registers of the slides; unused with */
     /* VSlideEnable = 0                                              */
     /* verilator lint_off UNUSEDSIGNAL */
@@ -81,6 +84,8 @@ module vectorALU
     output logic                        hold_widening_o,
     output logic [VLEN-1:0]             result_mask_o,
     output logic [VLEN-1:0]             result_o,
+    /* The bytes of the fixed-point elements of result_o that saturated */
+    output logic [VLENB-1:0]            result_sat_o,
     /* vcpop and vfirst, valid in their last cycle */
     output logic [31:0]                 result_scalar_o
 );
@@ -391,7 +396,8 @@ module vectorALU
                 .VMinMaxEnable (VMinMaxEnable),
                 .VMergeEnable  (VMergeEnable),
                 .VCarryEnable  (VCarryEnable),
-                .VDivEnable    (VDivEnable)
+                .VDivEnable    (VDivEnable),
+                .VFixedPointEnable (VFixedPointEnable)
             )   u_vectorLane (
                 .clk               (clk),
                 .reset_n           (reset_n),
@@ -405,6 +411,7 @@ module vectorALU
                 .vctrl_i           (lane_vctrl),
                 .vsew              (lane_vsew),
                 .vm                (vm),
+                .vxrm_i            (vxrm_i),
                 .mult_enable       (mult_enable),
                 .hold_widening     (lane_hold_widening),
                 .mult_signed_mode  (vctrl_i.mult_signed_mode),
@@ -412,7 +419,8 @@ module vectorALU
                 .hold_o            (hold_lanes[i_lane]),
                 .result_mask_o     (result_lanes_mask[i_lane]),
                 .result_mult_o     (result_lanes_mult[(2*LLEN*i_lane)+:2*LLEN]),
-                .result_o          (result_lanes[(LLEN*i_lane)+:LLEN])
+                .result_o          (result_lanes[(LLEN*i_lane)+:LLEN]),
+                .sat_o             (result_sat_o[((LLEN/8)*i_lane)+:LLEN/8])
             );
         end
     endgenerate

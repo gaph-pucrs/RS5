@@ -20,7 +20,8 @@ module vectorLane
     parameter bit VMinMaxEnable = 1'b1,
     parameter bit VMergeEnable  = 1'b1,
     parameter bit VCarryEnable  = 1'b1,
-    parameter bit VDivEnable    = 1'b1
+    parameter bit VDivEnable    = 1'b1,
+    parameter bit VFixedPointEnable = 1'b1
 ) (
     input  logic              clk,
     input  logic              reset_n,
@@ -41,6 +42,11 @@ module vectorLane
     /* verilator lint_on  UNUSEDSIGNAL */
     input  vew_e               vsew,
     input  logic               vm,
+    /* The rounding mode of the fixed-point instructions; unused with */
+    /* VFixedPointEnable = 0                                          */
+    /* verilator lint_off UNUSEDSIGNAL */
+    input  logic [ 1:0]        vxrm_i,
+    /* verilator lint_on  UNUSEDSIGNAL */
 
     input  logic               mult_enable,
     input  logic               hold_widening,
@@ -52,7 +58,9 @@ module vectorLane
     output logic               hold_o,
     output logic [LLEN/8-1:0]  result_mask_o,
     output logic [2*LLEN-1:0]  result_mult_o,
-    output logic [  LLEN-1:0]  result_o
+    output logic [  LLEN-1:0]  result_o,
+    /* The bytes of the fixed-point elements of result_o that saturated */
+    output logic [LLEN/8-1:0]  sat_o
 );
 
     logic hold_mult;
@@ -624,29 +632,194 @@ module vectorLane
 // Result Demux
 //////////////////////////////////////////////////////////////////////////////
 
+    logic [LLEN-1:0] result_r;
+
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
-            result_o <= '0;
+            result_r <= '0;
         end
         else begin
             unique case (vctrl_i.lane_res)
-                LANE_RES_AND:   result_o[(32*cycle)+:32] <= result_and;
-                LANE_RES_OR:    result_o[(32*cycle)+:32] <= result_or;
-                LANE_RES_XOR:   result_o[(32*cycle)+:32] <= result_xor;
-                LANE_RES_SLL:   result_o[(32*cycle)+:32] <= result_sll;
-                LANE_RES_SRL:   result_o[(32*cycle)+:32] <= result_srl;
-                LANE_RES_SRA:   result_o[(32*cycle)+:32] <= result_sra;
-                LANE_RES_MIN:   result_o[(32*cycle)+:32] <= result_min;
-                LANE_RES_MINU:  result_o[(32*cycle)+:32] <= result_minu;
-                LANE_RES_MAX:   result_o[(32*cycle)+:32] <= result_max;
-                LANE_RES_MAXU:  result_o[(32*cycle)+:32] <= result_maxu;
-                LANE_RES_MERGE: result_o[(32*cycle)+:32] <= result_merge;
-                LANE_RES_DIV:   result_o[(32*cycle)+:32] <= result_div;
-                LANE_RES_REM:   result_o[(32*cycle)+:32] <= result_rem;
-                LANE_RES_ACC:   result_o[(32*cycle_r)+:32] <= result_add;
-                default:        result_o[(32*cycle)  +:32] <= result_add;
+                LANE_RES_AND:   result_r[(32*cycle)+:32] <= result_and;
+                LANE_RES_OR:    result_r[(32*cycle)+:32] <= result_or;
+                LANE_RES_XOR:   result_r[(32*cycle)+:32] <= result_xor;
+                LANE_RES_SLL:   result_r[(32*cycle)+:32] <= result_sll;
+                LANE_RES_SRL:   result_r[(32*cycle)+:32] <= result_srl;
+                LANE_RES_SRA:   result_r[(32*cycle)+:32] <= result_sra;
+                LANE_RES_MIN:   result_r[(32*cycle)+:32] <= result_min;
+                LANE_RES_MINU:  result_r[(32*cycle)+:32] <= result_minu;
+                LANE_RES_MAX:   result_r[(32*cycle)+:32] <= result_max;
+                LANE_RES_MAXU:  result_r[(32*cycle)+:32] <= result_maxu;
+                LANE_RES_MERGE: result_r[(32*cycle)+:32] <= result_merge;
+                LANE_RES_DIV:   result_r[(32*cycle)+:32] <= result_div;
+                LANE_RES_REM:   result_r[(32*cycle)+:32] <= result_rem;
+                LANE_RES_ACC:   result_r[(32*cycle_r)+:32] <= result_add;
+                default:        result_r[(32*cycle)  +:32] <= result_add;
             endcase
         end
+    end
+
+//////////////////////////////////////////////////////////////////////////////
+// Fixed point
+//////////////////////////////////////////////////////////////////////////////
+
+    /* The fixed-point instructions keep the adder output in result_r, as  */
+    /* the others do, and for each element the bit SEW of its sum at SEW+1 */
+    /* bits (top) and its rounding increment. They are rounded and         */
+    /* saturated after the register, in the cycle of the write, so the     */
+    /* path from the adder to the register does not change. Each flag is   */
+    /* kept in every byte of its element.                                  */
+    if (VFixedPointEnable) begin : v_fixed_point_gen_on
+        /* The rounding increment of v >> d by vxrm (rnu, rne, rdn, rod), */
+        /* from v[d], v[d-1] and the OR of v[d-2:0]                        */
+        function automatic logic round_increment(logic [1:0] vxrm, logic bit_d, logic bit_d1, logic sticky);
+            logic increment;
+            unique case (vxrm)
+                2'd0:    increment = bit_d1;
+                2'd1:    increment = bit_d1 && (sticky || bit_d);
+                2'd2:    increment = 1'b0;
+                default: increment = !bit_d && (bit_d1 || sticky);
+            endcase
+            return increment;
+        endfunction
+
+        /* The first and the most significant byte of the element of byte b */
+        function automatic int unsigned element_first(int unsigned b, vew_e ew);
+            int unsigned first;
+            unique case (ew)
+                EW8:     first = b;
+                EW16:    first = b & ~1;
+                default: first = b & ~3;
+            endcase
+            return first;
+        endfunction
+
+        function automatic int unsigned element_last(int unsigned b, vew_e ew);
+            int unsigned last;
+            unique case (ew)
+                EW8:     last = b;
+                EW16:    last = b | 1;
+                default: last = b | 3;
+            endcase
+            return last;
+        endfunction
+
+        /* top = ext(summand_1) + ext(summand_2) + carry-out at bit SEW: the */
+        /* operands are sign-extended by the signed instructions; the       */
+        /* inverted subtraend of an unsigned subtraction extends with 1     */
+        logic [3:0] top, increment;
+
+        always_comb begin
+            for (int unsigned b = 0; b < 4; b++) begin
+                int unsigned last;
+                int unsigned first;
+                logic        ext_1, ext_2;
+                last  = element_last(b, vsew);
+                first = element_first(b, vsew);
+                ext_1 = vctrl_i.fixed_signed && summand_1[8*last+7];
+                if (vctrl_i.fixed_signed)
+                    ext_2 = summand_2[8*last+7];
+                else
+                    ext_2 = vctrl_i.is_sub;
+                top[b]       = ext_1 ^ ext_2 ^ result_add_bytes[last][8];
+                /* vaadd*, vasub*: d = 1, v[d] and v[d-1] are sum bits 1 and 0 */
+                increment[b] = vctrl_i.fixed_average
+                            && round_increment(vxrm_i, result_add[8*first+1], result_add[8*first], 1'b0);
+            end
+        end
+
+        logic [LLEN/8-1:0] top_r, increment_r;
+        logic              fixed_r, average_r, signed_r, sub_r;
+        vew_e              vsew_r;
+
+        always_ff @(posedge clk or negedge reset_n) begin
+            if (!reset_n) begin
+                top_r       <= '0;
+                increment_r <= '0;
+                fixed_r     <= 1'b0;
+                average_r   <= 1'b0;
+                signed_r    <= 1'b0;
+                sub_r       <= 1'b0;
+                vsew_r      <= EW8;
+            end
+            else begin
+                top_r      [(4*cycle)+:4] <= top;
+                increment_r[(4*cycle)+:4] <= increment;
+                fixed_r     <= vctrl_i.fixed_point;
+                average_r   <= vctrl_i.fixed_average;
+                signed_r    <= vctrl_i.fixed_signed;
+                sub_r       <= vctrl_i.is_sub;
+                vsew_r      <= vsew;
+            end
+        end
+
+        /* vaadd* and vasub* shift {top, sum} right by one and add the     */
+        /* increment; the saturating instructions saturate when the sum   */
+        /* overflows: unsigned, when top is set (carry-out of an addition, */
+        /* borrow of a subtraction), to all ones (addition) or zero        */
+        /* (subtraction); signed, when top differs from the sign of the    */
+        /* sum, to the largest positive (top clear) or negative value      */
+        logic [LLEN-1:0]   result_fixed;
+        logic [LLEN/8-1:0] saturated;
+
+        always_comb begin
+            logic carry;
+            carry = 1'b0;
+            for (int unsigned b = 0; b < LLEN/8; b++) begin
+                int unsigned last;
+                int unsigned first;
+                logic [7:0]  pre;
+                logic [8:0]  rounded;
+                logic [7:0]  saturation;
+                logic        overflow;
+                last  = element_last(b, vsew_r);
+                first = element_first(b, vsew_r);
+
+                if (!average_r)
+                    pre = result_r[(8*b)+:8];
+                else if (b == last)
+                    pre = {top_r[b], result_r[(8*b+1)+:7]};
+                else
+                    pre = {result_r[8*(b+1)], result_r[(8*b+1)+:7]};
+
+                if (b == first)
+                    rounded = {1'b0, pre} + increment_r[b];
+                else
+                    rounded = {1'b0, pre} + carry;
+                carry = rounded[8];
+
+                if (signed_r)
+                    overflow = top_r[b] != result_r[8*last+7];
+                else
+                    overflow = top_r[b];
+                saturated[b] = fixed_r && !average_r && overflow;
+
+                if (!signed_r)
+                    saturation = {8{!sub_r}};
+                else if (b == last)
+                    saturation = {top_r[b], {7{!top_r[b]}}};
+                else
+                    saturation = {8{!top_r[b]}};
+
+                if (saturated[b])
+                    result_fixed[(8*b)+:8] = saturation;
+                else
+                    result_fixed[(8*b)+:8] = rounded[7:0];
+            end
+        end
+
+        always_comb begin
+            if (fixed_r)
+                result_o = result_fixed;
+            else
+                result_o = result_r;
+        end
+
+        assign sat_o = saturated;
+    end
+    else begin : v_fixed_point_gen_off
+        assign result_o = result_r;
+        assign sat_o    = '0;
     end
 
     always_ff @(posedge clk or negedge reset_n) begin

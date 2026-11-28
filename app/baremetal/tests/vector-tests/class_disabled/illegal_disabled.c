@@ -52,6 +52,15 @@ void TEST_CASE1(void) {
   EXPECT_ILLEGAL(39, 0x3221b0d7); // vrgather.vi v1, v2, 3 (VGatherEnable)
   EXPECT_ILLEGAL(40, 0x3a2180d7); // vrgatherei16.vv v1, v2, v3 (VGatherEnable)
   EXPECT_ILLEGAL(41, 0x5e21a0d7); // vcompress.vm v1, v2, v3 (VGatherEnable)
+  EXPECT_ILLEGAL(42, 0x822180d7); // vsaddu.vv v1, v2, v3 (VFixedPointEnable)
+  EXPECT_ILLEGAL(43, 0x8221b0d7); // vsaddu.vi v1, v2, 3 (VFixedPointEnable)
+  EXPECT_ILLEGAL(44, 0x8625c0d7); // vsadd.vx v1, v2, a1 (VFixedPointEnable)
+  EXPECT_ILLEGAL(45, 0x8a2180d7); // vssubu.vv v1, v2, v3 (VFixedPointEnable)
+  EXPECT_ILLEGAL(46, 0x8e25c0d7); // vssub.vx v1, v2, a1 (VFixedPointEnable)
+  EXPECT_ILLEGAL(47, 0x2221a0d7); // vaaddu.vv v1, v2, v3 (VFixedPointEnable)
+  EXPECT_ILLEGAL(48, 0x2625e0d7); // vaadd.vx v1, v2, a1 (VFixedPointEnable)
+  EXPECT_ILLEGAL(49, 0x2a21a0d7); // vasubu.vv v1, v2, v3 (VFixedPointEnable)
+  EXPECT_ILLEGAL(50, 0x2e25e0d7); // vasub.vx v1, v2, a1 (VFixedPointEnable)
 }
 
 int main(void) {

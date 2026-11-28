@@ -30,6 +30,7 @@ module vectorUnit
     parameter bit           VMaskBitsEnable       = 1'b1,
     parameter bit           VSlideEnable          = 1'b1,
     parameter bit           VGatherEnable         = 1'b1,
+    parameter bit           VFixedPointEnable     = 1'b1,
     parameter bit           VMultiCycleReductions = 1'b0
 )
 (
@@ -62,7 +63,12 @@ module vectorUnit
     input  logic [BUS_WIDTH-1:0]   mem_read_data_i,
 
     output  logic [31:0]           res_scalar_o,
-    output  logic                  wr_en_scalar_o
+    output  logic                  wr_en_scalar_o,
+
+    /* The rounding mode of the fixed-point instructions, and a write of */
+    /* an element that saturated (vxsat)                                  */
+    input   logic [1:0]            vxrm_i,
+    output  logic                  vxsat_set_o
 );
 
     localparam VLENB = VLEN/8;
@@ -113,6 +119,7 @@ module vectorUnit
 
     logic [4:0]       vd_addr, vd_addr_r;
     logic [VLEN-1:0]  result_alu, result_alu_mask, result_lsu, result;
+    logic [VLENB-1:0] result_alu_sat;
     logic [31:0]      result_scalar_alu;
     logic [VLENB-1:0] write_enable;
 
@@ -1306,6 +1313,7 @@ module vectorUnit
         .VMergeEnable          (VMergeEnable         ),
         .VCarryEnable          (VCarryEnable         ),
         .VDivEnable            (VDivEnable           ),
+        .VFixedPointEnable     (VFixedPointEnable    ),
         .VMultiCycleReductions (VMultiCycleReductions)
     ) vectorALU1 (
         .clk                   (clk),
@@ -1337,12 +1345,17 @@ module vectorUnit
         .widening_reduction    (widening_reduction_r),
         .current_state         (state),
         .vsew                  (vsew_alu_r),
+        .vxrm_i                (vxrm_i),
         .hold_o                (hold_alu),
         .hold_widening_o       (hold_widening),
         .result_mask_o         (result_alu_mask),
         .result_o              (result_alu),
+        .result_sat_o          (result_alu_sat),
         .result_scalar_o       (result_scalar_alu)
     );
+
+    /* vxsat is set by the write of an active body element that saturated */
+    assign vxsat_set_o = |(result_alu_sat & write_enable);
 
 //////////////////////////////////////////////////////////////////////////////
 // Result Demux

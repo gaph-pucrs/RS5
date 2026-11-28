@@ -90,7 +90,7 @@ SAIL_CONFIG = Path("sail_zve32x.json")  # VLEN = 512; vlen_exp is rewritten per 
 CLASS_PARAMETERS = [
     "VLogicEnable", "VMinMaxEnable", "VMergeEnable", "VDivEnable",
     "VRedLogicEnable", "VRedMinMaxEnable", "VRedSumEnable", "VCarryEnable",
-    "VMaskBitsEnable", "VSlideEnable", "VGatherEnable",
+    "VMaskBitsEnable", "VSlideEnable", "VGatherEnable", "VFixedPointEnable",
 ]
 CLASS_OFF = [arg for name in CLASS_PARAMETERS for arg in ("-defparam", f"testbench.{name}=0")]
 

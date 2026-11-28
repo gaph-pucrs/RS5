@@ -69,6 +69,13 @@ module CSRBank
     /* verilator lint_on UNUSEDSIGNAL */
     output  logic [1:0]         mstatus_vs_o,
     output  logic               vstart_nonzero_o,
+    /* The rounding mode of the fixed-point instructions, and a fixed-point */
+    /* write that saturated, which sets vxsat                               */
+    output  logic [1:0]         vxrm_o,
+    /* Not used without the vector unit */
+    /* verilator lint_off UNUSEDSIGNAL */
+    input   logic               vxsat_set_i,
+    /* verilator lint_on UNUSEDSIGNAL */
 
     input   logic               raise_exception_i,
     input   logic               machine_return_i,
@@ -265,6 +272,9 @@ module CSRBank
     logic [$clog2(VLEN)-1:0] vstart;
     logic [1:0]              vxrm;
     logic                    vxsat;
+    /* vxsat as read: set by a saturation in this cycle, which the read */
+    /* of the next instruction must see                                  */
+    logic                    vxsat_read;
 
     if (VEnable) begin : gen_vector_csrs_on
         always_ff @(posedge clk or negedge reset_n) begin
@@ -289,24 +299,34 @@ module CSRBank
                 vxrm  <= '0;
                 vxsat <= '0;
             end
-            else if (write_enable_i) begin
+            else begin
                 /* vcsr = {vxrm, vxsat} */
-                if (address_i == VCSR) begin
+                if (write_enable_i && address_i == VCSR)
                     vxrm  <= wr_data[2:1];
-                    vxsat <= wr_data[0];
-                end
-                else if (address_i == VXRM)
+                else if (write_enable_i && address_i == VXRM)
                     vxrm  <= wr_data[1:0];
-                else if (address_i == VXSAT)
+
+                /* A write of the CSR comes from a younger instruction than */
+                /* the saturation of the same cycle, and wins               */
+                if (write_enable_i && address_i == VCSR)
                     vxsat <= wr_data[0];
+                else if (write_enable_i && address_i == VXSAT)
+                    vxsat <= wr_data[0];
+                else if (vxsat_set_i)
+                    vxsat <= 1'b1;
             end
         end
+
+        assign vxsat_read = vxsat || vxsat_set_i;
     end
     else begin : gen_vector_csrs_off
-        assign vstart = '0;
-        assign vxrm   = '0;
-        assign vxsat  = '0;
+        assign vstart     = '0;
+        assign vxrm       = '0;
+        assign vxsat      = '0;
+        assign vxsat_read = vxsat;
     end
+
+    assign vxrm_o = vxrm;
 
     assign vstart_nonzero_o = (vstart != '0);
 
@@ -1495,9 +1515,9 @@ module CSRBank
 
             /* V CSRs */
             VSTART:         current_val = 32'(vstart);
-            VXSAT:          current_val = {31'b0, vxsat};
+            VXSAT:          current_val = {31'b0, vxsat_read};
             VXRM:           current_val = {30'b0, vxrm};
-            VCSR:           current_val = {29'b0, vxrm, vxsat};
+            VCSR:           current_val = {29'b0, vxrm, vxsat_read};
             VLENBYTES:      current_val = VEnable ? VLEN/8 : '0;
             VTYPE:          current_val = vtype_i;
             VL:             current_val = vlen_i;
