@@ -7,8 +7,7 @@
 //
 // RS5 port: e32 cases commented out (their source EEW = 64 is illegal in
 // Zve32x), 32-bit scalar. The 2*SEW source is v8 instead of v2, whose
-// group overlaps v3 at VLEN = 128, and it is loaded with SEW equal to its
-// EEW, as is v0, since RS5 loads still take EEW = SEW.
+// group overlaps v3 at VLEN = 128.
 // TEST_CASE7 to TEST_CASE12 are RS5 cases: LMUL 2 and 4, vd over the
 // lowest-numbered part of vs2, vd = vs1, fractional LMUL, vl < VLMAX with the
 // tail undisturbed, masking across both source registers and shift amounts
@@ -18,22 +17,18 @@
 
 void TEST_CASE1(void) {
   VSET(16, e8, m1);
-  VSET(16, e16, m2);
   VLOAD_16(v8, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00,
            0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00);
-  VSET(16, e8, m1);
   VLOAD_8(v3, 0, 1, 2, 3, 7, 15, 31, 32, 0, 1, 2, 3, 7, 15, 31, 32);
   asm volatile("vnsrl.wv v4, v8, v3");
   VCMP_U8(1, v4, 0x00, 0x80, 0xC0, 0xE0, 0xFE, 0x01, 0x01, 0x00, 0x00, 0x80,
           0xC0, 0xE0, 0xFE, 0x01, 0x01, 0x00);
 
   VSET(16, e16, m1);
-  VSET(16, e32, m2);
   VLOAD_32(v8, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000,
            0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000,
            0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000,
            0xFFFF0000);
-  VSET(16, e16, m1);
   VLOAD_16(v3, 0, 1, 2, 3, 7, 15, 31, 32, 0, 1, 2, 3, 7, 15, 31, 32);
   asm volatile("vnsrl.wv v4, v8, v3");
   VCMP_U16(2, v4, 0x0000, 0x8000, 0xC000, 0xE000, 0xFE00, 0xFFFE, 0x0001,
@@ -57,10 +52,8 @@ void TEST_CASE1(void) {
 
 void TEST_CASE2(void) {
   VSET(16, e8, m1);
-  VSET(16, e16, m2);
   VLOAD_16(v8, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00,
            0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00, 0xFF00);
-  VSET(16, e8, m1);
   VLOAD_8(v3, 0, 1, 2, 3, 7, 15, 31, 32, 0, 1, 2, 3, 7, 15, 31, 32);
   VLOAD_8(v0, 0xAA, 0xAA);
   VCLEAR(v4);
@@ -69,16 +62,12 @@ void TEST_CASE2(void) {
           0x00, 0xE0, 0x00, 0x01, 0x00, 0x00);
 
   VSET(16, e16, m1);
-  VSET(16, e32, m2);
   VLOAD_32(v8, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000,
            0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000,
            0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000,
            0xFFFF0000);
-  VSET(16, e16, m1);
   VLOAD_16(v3, 0, 1, 2, 3, 7, 15, 31, 32, 0, 1, 2, 3, 7, 15, 31, 32);
-  VSET(16, e8, m1);
   VLOAD_8(v0, 0xAA, 0xAA);
-  VSET(16, e16, m1);
   VCLEAR(v4);
   asm volatile("vnsrl.wv v4, v8, v3, v0.t");
   VCMP_U16(5, v4, 0x0000, 0x8000, 0x0000, 0xE000, 0x0000, 0xFFFE, 0x0000,
@@ -106,21 +95,17 @@ void TEST_CASE3(void) {
   const uint32_t scalar = 2;
 
   VSET(16, e8, m1);
-  VSET(16, e16, m2);
   VLOAD_16(v8, 0x0004, 0x0008, 0x000C, 0x0010, 0x0014, 0x0018, 0x001C, 0x0020,
            0xFFE0, 0xFFE4, 0xFFE8, 0xFFEC, 0xFFF0, 0xFFF4, 0xFFF8, 0xFFFC);
-  VSET(16, e8, m1);
   asm volatile("vnsrl.wx v4, v8, %[A]" ::[A] "r"(scalar));
   VCMP_U8(7, v4, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0xF8, 0xF9,
           0xFA, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF);
 
   VSET(16, e16, m1);
-  VSET(16, e32, m2);
   VLOAD_32(v8, 0x00000004, 0x00000008, 0x0000000C, 0x00000010, 0x00000014,
            0x00000018, 0x0000001C, 0x00000020, 0xFFFFFFE0, 0xFFFFFFE4,
            0xFFFFFFE8, 0xFFFFFFEC, 0xFFFFFFF0, 0xFFFFFFF4, 0xFFFFFFF8,
            0xFFFFFFFC);
-  VSET(16, e16, m1);
   asm volatile("vnsrl.wx v4, v8, %[A]" ::[A] "r"(scalar));
   VCMP_U16(8, v4, 0x0001, 0x0002, 0x0003, 0x0004, 0x0005, 0x0006, 0x0007,
            0x0008, 0xFFF8, 0xFFF9, 0xFFFA, 0xFFFB, 0xFFFC, 0xFFFD, 0xFFFE,
@@ -144,10 +129,8 @@ void TEST_CASE4(void) {
   const uint32_t scalar = 2;
 
   VSET(16, e8, m1);
-  VSET(16, e16, m2);
   VLOAD_16(v8, 0x0004, 0x0008, 0x000C, 0x0010, 0x0014, 0x0018, 0x001C, 0x0020,
            0xFFE0, 0xFFE4, 0xFFE8, 0xFFEC, 0xFFF0, 0xFFF4, 0xFFF8, 0xFFFC);
-  VSET(16, e8, m1);
   VLOAD_8(v0, 0xAA, 0xAA);
   VCLEAR(v4);
   asm volatile("vnsrl.wx v4, v8, %[A], v0.t" ::[A] "r"(scalar));
@@ -155,15 +138,11 @@ void TEST_CASE4(void) {
           0x00, 0xFB, 0x00, 0xFD, 0x00, 0xFF);
 
   VSET(16, e16, m1);
-  VSET(16, e32, m2);
   VLOAD_32(v8, 0x00000004, 0x00000008, 0x0000000C, 0x00000010, 0x00000014,
            0x00000018, 0x0000001C, 0x00000020, 0xFFFFFFE0, 0xFFFFFFE4,
            0xFFFFFFE8, 0xFFFFFFEC, 0xFFFFFFF0, 0xFFFFFFF4, 0xFFFFFFF8,
            0xFFFFFFFC);
-  VSET(16, e16, m1);
-  VSET(16, e8, m1);
   VLOAD_8(v0, 0xAA, 0xAA);
-  VSET(16, e16, m1);
   VCLEAR(v4);
   asm volatile("vnsrl.wx v4, v8, %[A], v0.t" ::[A] "r"(scalar));
   VCMP_U16(11, v4, 0x0000, 0x0002, 0x0000, 0x0004, 0x0000, 0x0006, 0x0000,
@@ -188,21 +167,17 @@ void TEST_CASE4(void) {
 
 void TEST_CASE5(void) {
   VSET(16, e8, m1);
-  VSET(16, e16, m2);
   VLOAD_16(v8, 0x0004, 0x0008, 0x000C, 0x0010, 0x0014, 0x0018, 0x001C, 0x0020,
            0xFFE0, 0xFFE4, 0xFFE8, 0xFFEC, 0xFFF0, 0xFFF4, 0xFFF8, 0xFFFC);
-  VSET(16, e8, m1);
   asm volatile("vnsrl.wi v4, v8, 2");
   VCMP_U8(13, v4, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0xF8, 0xF9,
           0xFA, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF);
 
   VSET(16, e16, m1);
-  VSET(16, e32, m2);
   VLOAD_32(v8, 0x00000004, 0x00000008, 0x0000000C, 0x00000010, 0x00000014,
            0x00000018, 0x0000001C, 0x00000020, 0xFFFFFFE0, 0xFFFFFFE4,
            0xFFFFFFE8, 0xFFFFFFEC, 0xFFFFFFF0, 0xFFFFFFF4, 0xFFFFFFF8,
            0xFFFFFFFC);
-  VSET(16, e16, m1);
   asm volatile("vnsrl.wi v4, v8, 2");
   VCMP_U16(14, v4, 0x0001, 0x0002, 0x0003, 0x0004, 0x0005, 0x0006, 0x0007,
            0x0008, 0xFFF8, 0xFFF9, 0xFFFA, 0xFFFB, 0xFFFC, 0xFFFD, 0xFFFE,
@@ -224,10 +199,8 @@ void TEST_CASE5(void) {
 
 void TEST_CASE6(void) {
   VSET(16, e8, m1);
-  VSET(16, e16, m2);
   VLOAD_16(v8, 0x0004, 0x0008, 0x000C, 0x0010, 0x0014, 0x0018, 0x001C, 0x0020,
            0xFFE0, 0xFFE4, 0xFFE8, 0xFFEC, 0xFFF0, 0xFFF4, 0xFFF8, 0xFFFC);
-  VSET(16, e8, m1);
   VLOAD_8(v0, 0xAA, 0xAA);
   VCLEAR(v4);
   asm volatile("vnsrl.wi v4, v8, 2, v0.t");
@@ -235,15 +208,11 @@ void TEST_CASE6(void) {
           0x00, 0xFB, 0x00, 0xFD, 0x00, 0xFF);
 
   VSET(16, e16, m1);
-  VSET(16, e32, m2);
   VLOAD_32(v8, 0x00000004, 0x00000008, 0x0000000C, 0x00000010, 0x00000014,
            0x00000018, 0x0000001C, 0x00000020, 0xFFFFFFE0, 0xFFFFFFE4,
            0xFFFFFFE8, 0xFFFFFFEC, 0xFFFFFFF0, 0xFFFFFFF4, 0xFFFFFFF8,
            0xFFFFFFFC);
-  VSET(16, e16, m1);
-  VSET(16, e8, m1);
   VLOAD_8(v0, 0xAA, 0xAA);
-  VSET(16, e16, m1);
   VCLEAR(v4);
   asm volatile("vnsrl.wi v4, v8, 2, v0.t");
   VCMP_U16(17, v4, 0x0000, 0x0002, 0x0000, 0x0004, 0x0000, 0x0006, 0x0000,

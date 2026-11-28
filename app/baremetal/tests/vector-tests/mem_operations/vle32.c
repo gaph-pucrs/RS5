@@ -202,12 +202,12 @@ void TEST_CASE10(void) {
 // (EMUL = 16)
 
 void TEST_CASE11(void) {
-  // VSET(16, e8, m2);
-  // asm volatile("vle32.v v8, (%0)" ::"r"(&ALIGNED_I32[0]));
-  // VCMP_U32(11, v8, 0x9fe41920, 0xf9aa71f0, 0xa11a9384, 0x99991348, 0x9fa831c7,
-  //          0x38197598, 0x18931795, 0x81937598, 0x18747547, 0x3eeeeeee,
-  //          0x90139301, 0xab8b9148, 0x90318509, 0x31897598, 0x83195999,
-  //          0x89139848);
+  VSET(16, e8, m2);
+  asm volatile("vle32.v v8, (%0)" ::"r"(&ALIGNED_I32[0]));
+  VCMP_U32(11, v8, 0x9fe41920, 0xf9aa71f0, 0xa11a9384, 0x99991348, 0x9fa831c7,
+           0x38197598, 0x18931795, 0x81937598, 0x18747547, 0x3eeeeeee,
+           0x90139301, 0xab8b9148, 0x90318509, 0x31897598, 0x83195999,
+           0x89139848);
 }
 
 //******Checking functionality with different values of vl******//

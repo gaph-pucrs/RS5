@@ -9,8 +9,7 @@
 // TEST_CASE13 are RS5 cases: LMUL > 1, masking across destination registers,
 // vs2 in the high half of vd, vl < VLMAX with the tail undisturbed, a
 // fractional LMUL and the sign corner cases, plus a .vx scalar truncated to
-// SEW. The RS5 cases load each source with SEW equal to its EEW, since RS5
-// loads still take EEW = SEW.
+// SEW. The RS5 cases load each source with SEW equal to its EEW.
 
 #include "vector_macros.h"
 

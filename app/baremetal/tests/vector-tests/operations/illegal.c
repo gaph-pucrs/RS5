@@ -377,6 +377,36 @@ void TEST_CASE2(void) {
   EXPECT_LEGAL(317, 0xae8fb257); // vssra.vi v4, v8, 31
   EXPECT_ILLEGAL(318, 0x9c220057); // vsmul.vv v0, v2, v4, v0.t (vd = v0)
   EXPECT_LEGAL(319, 0x9e25c0d7); // vsmul.vx v1, v2, a1
+
+  // Unit-stride and strided loads and stores with EEW != SEW: EMUL =
+  // (EEW/SEW)*LMUL must be at most 8 (at least 1/8 always holds with
+  // ELEN = 32), and the data group is aligned to EMUL. Sail 0.12 stops at
+  // an assertion on EMUL = 16 instead of trapping.
+  VSET(16, e8, m4);
+  SKIP_ON_SAIL(EXPECT_ILLEGAL(320, 0x02056407)); // vle32.v v8, (a0) (EMUL = 16)
+  EXPECT_LEGAL(321, 0x02055407); // vle16.v v8, (a0) (EMUL = 8)
+  EXPECT_ILLEGAL(322, 0x02055207); // vle16.v v4, (a0) (vd not aligned to EMUL = 8)
+  SKIP_ON_SAIL(EXPECT_ILLEGAL(323, 0x02056427)); // vse32.v v8, (a0) (EMUL = 16)
+  SKIP_ON_SAIL(EXPECT_ILLEGAL(324, 0x0ab56407)); // vlse32.v v8, (a0), a1 (EMUL = 16)
+  VSET(16, e8, m1);
+  EXPECT_ILLEGAL(325, 0x02056107); // vle32.v v2, (a0) (vd not aligned to EMUL = 4)
+  EXPECT_LEGAL(326, 0x02056207); // vle32.v v4, (a0)
+  EXPECT_ILLEGAL(327, 0x020550a7); // vse16.v v1, (a0) (vs3 not aligned to EMUL = 2)
+  EXPECT_ILLEGAL(328, 0x0a055187); // vlse16.v v3, (a0), x0 (vd not aligned to EMUL = 2)
+  EXPECT_LEGAL(329, 0x0a055107); // vlse16.v v2, (a0), x0
+  VSET(16, e32, m1);
+  EXPECT_LEGAL(330, 0x02050087); // vle8.v v1, (a0) (EMUL = 1/4)
+  EXPECT_LEGAL(331, 0x020551a7); // vse16.v v3, (a0) (EMUL = 1/2)
+  VSET(16, e16, m4);
+  EXPECT_LEGAL(332, 0x02050107); // vle8.v v2, (a0) (EMUL = 2)
+  EXPECT_ILLEGAL(333, 0x02050087); // vle8.v v1, (a0) (vd not aligned to EMUL = 2)
+  EXPECT_LEGAL(334, 0x02056407); // vle32.v v8, (a0) (EMUL = 8)
+  EXPECT_LEGAL(335, 0x0a050127); // vsse8.v v2, (a0), x0 (EMUL = 2)
+  EXPECT_ILLEGAL(336, 0x0a0500a7); // vsse8.v v1, (a0), x0 (vs3 not aligned to EMUL = 2)
+  VSET(16, e16, m8);
+  SKIP_ON_SAIL(EXPECT_ILLEGAL(337, 0x02056407)); // vle32.v v8, (a0) (EMUL = 16)
+  EXPECT_LEGAL(338, 0x02050207); // vle8.v v4, (a0) (EMUL = 4)
+  EXPECT_ILLEGAL(339, 0x02050107); // vle8.v v2, (a0) (vd not aligned to EMUL = 4)
 }
 
 int main(void) {

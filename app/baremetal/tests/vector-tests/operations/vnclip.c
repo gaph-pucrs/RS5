@@ -4,17 +4,14 @@
 //
 // Author: Muhammad Ijaz
 //
-// RS5 port: without enable_fp (no F); the 2*SEW source is loaded with SEW
-// equal to its EEW, since RS5 loads still take EEW = SEW. The last test case
-// is RS5's (cases 7 to 14).
+// RS5 port: without enable_fp (no F). The last test case is RS5's (cases 7
+// to 14).
 
 #include "vector_macros.h"
 
 void TEST_CASE1() {
   VSET(4, e8, m1);
-  VSET(4, e16, m2);
   VLOAD_16(v2, 800, 65535, -50, 25);
-  VSET(4, e8, m1);
   VLOAD_8(v4, 7, 7, 7, 7);
   __asm__ volatile("csrw vxrm, 2");
   __asm__ volatile("vnclip.wv v1, v2, v4");
@@ -23,9 +20,7 @@ void TEST_CASE1() {
 
 void TEST_CASE2() {
   VSET(4, e8, m1);
-  VSET(4, e16, m2);
   VLOAD_16(v2, 800, 65535, -50, 25);
-  VSET(4, e8, m1);
   VLOAD_8(v4, 7, 7, 7, 7);
   VLOAD_8(v0, 0x5, 0, 0, 0);
   VCLEAR(v1);
@@ -36,9 +31,7 @@ void TEST_CASE2() {
 
 void TEST_CASE3() {
   VSET(4, e8, m1);
-  VSET(4, e16, m2);
   VLOAD_16(v2, 800, 65535, -50, 25);
-  VSET(4, e8, m1);
   int8_t scalar = 7;
   __asm__ volatile("csrw vxrm, 2");
   __asm__ volatile("vnclip.wx v1, v2, %[A]" ::[A] "r"(scalar));
@@ -47,9 +40,7 @@ void TEST_CASE3() {
 
 void TEST_CASE4() {
   VSET(4, e8, m1);
-  VSET(4, e16, m2);
   VLOAD_16(v2, 800, 65535, -50, 25);
-  VSET(4, e8, m1);
   int8_t scalar = 7;
   VLOAD_8(v0, 0x5, 0, 0);
   VCLEAR(v1);
@@ -60,9 +51,7 @@ void TEST_CASE4() {
 
 void TEST_CASE5() {
   VSET(4, e8, m1);
-  VSET(4, e16, m2);
   VLOAD_16(v2, 800, 65535, -50, 25);
-  VSET(4, e8, m1);
   __asm__ volatile("csrw vxrm, 2");
   __asm__ volatile("vnclip.wi v1, v2, 7");
   VCMP_I8(5, v1, 6, 0xff, 0xff, 0);
@@ -70,9 +59,7 @@ void TEST_CASE5() {
 
 void TEST_CASE6() {
   VSET(4, e8, m1);
-  VSET(4, e16, m2);
   VLOAD_16(v2, 800, 65535, -50, 25);
-  VSET(4, e8, m1);
   VLOAD_8(v0, 0x5, 0, 0, 0);
   VCLEAR(v1);
   __asm__ volatile("csrw vxrm, 2");

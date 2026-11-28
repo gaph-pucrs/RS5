@@ -412,23 +412,47 @@ module vectorUnit
                                                              arith_illegal = 1'b1;
     end
 
-    /* Unit-stride and strided loads/stores: data group aligned to EMUL, checked */
-    /* only for EEW = SEW (EMUL = LMUL). Indexed: data (EEW = SEW) aligned to     */
-    /* LMUL, offsets checked only for an index EEW = SEW. The other EEW != SEW    */
-    /* cases and the destination/index overlap rules are not implemented yet.     */
+    /* Loads and stores: the data of all but the indexed has EEW = width */
+    /* and EMUL = (EEW/SEW)*LMUL, so log2(EMUL) = log2(LMUL) + EEW - SEW  */
+    /* in the codes of vew_e. The indexed data has EEW = SEW.             */
+    logic                mem_indexed;
+    logic                mem_data_eew_is_width;
+    logic signed [3:0]   mem_emul_log2;
+    logic                mem_emul_legal;
+    vlmul_e              mem_emul;
+    logic [4:0]          mem_emul_regs;
+
+    assign mem_indexed           = (vctrl_i.mem_mode == INDEXED);
+    assign mem_data_eew_is_width = (vctrl_i.load || vctrl_i.store) && !mem_indexed;
+    assign mem_emul_log2         = $signed({vlmul[2], vlmul}) + $signed({1'b0, vctrl_i.mem_eew}) - $signed({1'b0, vsew});
+    assign mem_emul_legal        = (mem_emul_log2 >= -4'sd3) && (mem_emul_log2 <= 4'sd3);
+    assign mem_emul              = vlmul_e'(mem_emul_log2[2:0]);
+
+    always_comb begin
+        unique case (mem_emul)
+            LMUL_2:  mem_emul_regs = 5'd2;
+            LMUL_4:  mem_emul_regs = 5'd4;
+            LMUL_8:  mem_emul_regs = 5'd8;
+            default: mem_emul_regs = 5'd1;
+        endcase
+    end
+
+    /* Unit-stride and strided: EMUL from 1/8 to 8 and the data group     */
+    /* aligned to it. Indexed: data aligned to LMUL, offsets checked only */
+    /* for an index EEW = SEW. The other indexed cases and the            */
+    /* destination/index overlap rules are not implemented yet. Whole     */
+    /* register and mask accesses are not checked here. From the control, */
+    /* not enable_i.                                                       */
     logic mem_illegal;
     logic mem_eew_is_sew;
     logic mem_checked;
-    logic mem_indexed;
     assign mem_eew_is_sew = (vctrl_i.mem_eew == vsew);
-    /* Whole register and mask accesses are not checked here. From the */
-    /* control, not enable_i.                                          */
-    assign mem_indexed = (vctrl_i.mem_mode == INDEXED);
-    assign mem_checked = (vctrl_i.load || vctrl_i.store) && !vctrl_i.mem_whole_reg && !vctrl_i.mem_mask;
-    assign mem_illegal = mem_checked && (
-                            ((mem_indexed || mem_eew_is_sew) && misaligned(rd,  {1'b0, lmul_regs}))
-                        ||  ( mem_indexed && mem_eew_is_sew  && misaligned(rs2, {1'b0, lmul_regs}))
-                        );
+    assign mem_checked    = (vctrl_i.load || vctrl_i.store) && !vctrl_i.mem_whole_reg && !vctrl_i.mem_mask;
+    assign mem_illegal    = mem_checked && (
+                                (!mem_indexed && (!mem_emul_legal || misaligned(rd, mem_emul_regs)))
+                            ||  ( mem_indexed && misaligned(rd, {1'b0, lmul_regs}))
+                            ||  ( mem_indexed && mem_eew_is_sew && misaligned(rs2, {1'b0, lmul_regs}))
+                            );
 
     assign illegal_cfg_o = (vctrl_i.arith_checked && arith_illegal) || mem_illegal;
 
@@ -673,6 +697,9 @@ module vectorUnit
                 end
             endcase
         end
+        else if (mem_data_eew_is_width) begin
+            vsew_effective = vctrl_i.mem_eew;
+        end
         else begin
             vsew_effective = vsew;
         end
@@ -700,6 +727,9 @@ module vectorUnit
         end
         else if (mask_load_store) begin
             vlmul_effective = LMUL_1;
+        end
+        else if (mem_data_eew_is_width) begin
+            vlmul_effective = mem_emul;
         end
         else if (vctrl_i.widening || vctrl_i.widening_reduction || vctrl_i.narrowing) begin
             unique case (vlmul)

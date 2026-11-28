@@ -10,7 +10,7 @@
 // a fractional source read in parts, the destination overlapping the
 // highest-numbered part of the source, vl < VLMAX with the tail undisturbed
 // and a fractional destination. The RS5 cases load each source with SEW
-// equal to its EEW: RS5 loads and stores still take EEW = SEW.
+// equal to its EEW.
 
 #include "vector_macros.h"
 

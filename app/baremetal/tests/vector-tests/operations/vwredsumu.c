@@ -3,7 +3,7 @@
 //
 // vwredsumu.vs: sum of the zero-extended vs2 elements and vs1[0] at 2*SEW,
 // written to vd[0]. Expected values computed for each case; the sources are
-// loaded with SEW equal to their EEW, since RS5 loads still take EEW = SEW.
+// loaded with SEW equal to their EEW.
 // vd[0] starts as 0x..a5a5 so that a missing write is caught.
 
 #include "vector_macros.h"

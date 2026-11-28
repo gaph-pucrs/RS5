@@ -12,11 +12,10 @@
 // vl < VLMAX with the tail undisturbed. As in vwmul.c, the masked cases
 // first clear the whole destination (16 elements of 2*SEW), so that the
 // masked-off elements compare equal at VLEN > 128.
-// In the .wv and .wx cases the 2*SEW source is loaded with SEW equal to
-// its EEW, since RS5 loads still take EEW = SEW. TEST_CASE16 to
-// TEST_CASE21 are RS5 .wv and .wx cases: LMUL > 1, vd = vs2, a .wx scalar
-// truncated to SEW, masking across destination registers, a fractional
-// LMUL and vl < VLMAX with the tail undisturbed.
+// TEST_CASE16 to TEST_CASE21 are RS5 .wv and .wx cases: LMUL > 1, vd = vs2,
+// a .wx scalar truncated to SEW, masking across destination registers, a
+// fractional LMUL and vl < VLMAX with the tail undisturbed. They load the
+// 2*SEW source with SEW equal to its EEW.
 
 #include "vector_macros.h"
 
@@ -134,17 +133,15 @@ void TEST_CASE4(void) {
 }
 
 void TEST_CASE5(void) {
-  VSET(16, e16, m2);
-  VLOAD_16(v2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8);
   VSET(16, e8, m1);
+  VLOAD_16(v2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8);
   VLOAD_8(v4, 8, 7, 6, 5, 4, 3, 2, 1, 8, 7, 6, 5, 4, 3, 2, 1);
   asm volatile("vwsubu.wv v6, v2, v4");
   VSET(16, e16, m1);
   VCMP_U16(13, v6, -7, -5, -3, -1, 1, 3, 5, 7, -7, -5, -3, -1, 1, 3, 5, 7);
 
-  VSET(16, e32, m2);
-  VLOAD_32(v2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8);
   VSET(16, e16, m1);
+  VLOAD_32(v2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8);
   VLOAD_16(v4, 8, 7, 6, 5, 4, 3, 2, 1, 8, 7, 6, 5, 4, 3, 2, 1);
   asm volatile("vwsubu.wv v6, v2, v4");
   VSET(16, e32, m1);
@@ -161,9 +158,8 @@ void TEST_CASE5(void) {
 void TEST_CASE6(void) {
   VSET(32, e8, m1);
   VCLEAR(v6);
-  VSET(16, e16, m2);
-  VLOAD_16(v2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8);
   VSET(16, e8, m1);
+  VLOAD_16(v2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8);
   VLOAD_8(v4, 8, 7, 6, 5, 4, 3, 2, 1, 8, 7, 6, 5, 4, 3, 2, 1);
   VLOAD_8(v0, 0xAA, 0xAA);
   VCLEAR(v6);
@@ -173,9 +169,8 @@ void TEST_CASE6(void) {
 
   VSET(32, e16, m1);
   VCLEAR(v6);
-  VSET(16, e32, m2);
-  VLOAD_32(v2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8);
   VSET(16, e16, m1);
+  VLOAD_32(v2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8);
   VLOAD_16(v4, 8, 7, 6, 5, 4, 3, 2, 1, 8, 7, 6, 5, 4, 3, 2, 1);
   VLOAD_8(v0, 0xAA, 0xAA);
   VCLEAR(v6);
@@ -196,17 +191,15 @@ void TEST_CASE6(void) {
 void TEST_CASE7(void) {
   const uint32_t scalar = 5;
 
-  VSET(16, e16, m2);
-  VLOAD_16(v2, 1, -2, 3, -4, 5, -6, 7, -8, 9, -10, 11, -12, 13, -14, 15, -16);
   VSET(16, e8, m1);
+  VLOAD_16(v2, 1, -2, 3, -4, 5, -6, 7, -8, 9, -10, 11, -12, 13, -14, 15, -16);
   asm volatile("vwsubu.wx v6, v2, %[A]" ::[A] "r"(scalar));
   VSET(16, e16, m1);
   VCMP_U16(19, v6, -4, -7, -2, -9, 0, -11, 2, -13, 4, -15, 6, -17, 8, -19, 10,
            -21);
 
-  VSET(16, e32, m2);
-  VLOAD_32(v2, 1, -2, 3, -4, 5, -6, 7, -8, 9, -10, 11, -12, 13, -14, 15, -16);
   VSET(16, e16, m1);
+  VLOAD_32(v2, 1, -2, 3, -4, 5, -6, 7, -8, 9, -10, 11, -12, 13, -14, 15, -16);
   asm volatile("vwsubu.wx v6, v2, %[A]" ::[A] "r"(scalar));
   VSET(16, e32, m1);
   VCMP_U32(20, v6, -4, -7, -2, -9, 0, -11, 2, -13, 4, -15, 6, -17, 8, -19, 10,
@@ -225,9 +218,8 @@ void TEST_CASE8(void) {
 
   VSET(32, e8, m1);
   VCLEAR(v6);
-  VSET(16, e16, m2);
-  VLOAD_16(v2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8);
   VSET(16, e8, m1);
+  VLOAD_16(v2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8);
   VLOAD_8(v0, 0xAA, 0xAA);
   VCLEAR(v6);
   asm volatile("vwsubu.wx v6, v2, %[A], v0.t" ::[A] "r"(scalar));
@@ -236,9 +228,8 @@ void TEST_CASE8(void) {
 
   VSET(32, e16, m1);
   VCLEAR(v6);
-  VSET(16, e32, m2);
-  VLOAD_32(v2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8);
   VSET(16, e16, m1);
+  VLOAD_32(v2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8);
   VLOAD_8(v0, 0xAA, 0xAA);
   VCLEAR(v6);
   asm volatile("vwsubu.wx v6, v2, %[A], v0.t" ::[A] "r"(scalar));
