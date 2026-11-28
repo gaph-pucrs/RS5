@@ -44,8 +44,7 @@ void TEST_CASE1(void) {
   EXPECT_LEGAL(29, 0x22050107); // vlseg2e8.v v2, (a0)
   EXPECT_LEGAL(30, 0x2a050107); // vlsseg2e8.v v2, (a0), x0
   EXPECT_LEGAL(31, 0x22050127); // vsseg2e8.v v2, (a0)
-  // Fault-only-first is legal in Zve32x and runs on Sail; RS5 traps until it is implemented
-  SKIP_ON_SAIL(EXPECT_ILLEGAL(32, 0x03050087)); // vle8ff.v
+  EXPECT_LEGAL(32, 0x03050087); // vle8ff.v v1, (a0)
   EXPECT_ILLEGAL(33, 0x02150087); // unit-stride load lumop 00001
   EXPECT_ILLEGAL(34, 0x030500a7); // unit-stride store sumop 10000
   EXPECT_ILLEGAL(35, 0x42850207); // vl3re8.v (nf = 2)

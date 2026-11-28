@@ -19,8 +19,8 @@ module sail-riscv/0.12, or the path in $SAIL_RISCV_SIM) instead of RS5. The
 model is configured as Zve32x by sim/sail_zve32x.json; each VLEN is one
 configuration, sail_vlen<V> (--fast: VLEN = 256), and LLEN and BUS_WIDTH do
 not apply. The tests are built with make TARGET=sail, which skips the checks
-marked SKIP_ON_SAIL, and class_disabled/ does not run, since the model has no
-vector class parameters.
+marked SKIP_ON_SAIL, and class_disabled/ and xosvm/ do not run, since the
+model has no vector class parameters and no XOSVM memory protection.
 
 The regression runs in two steps, both spread over -j/--jobs parallel jobs
 (default: the number of CPUs, at most 64):
@@ -32,8 +32,10 @@ The regression runs in two steps, both spread over -j/--jobs parallel jobs
      which run with every vector class parameter set to 0, and
      xcelium_vlen<V>_llen<L>_bus<B>_multicycle.d, where the reduction tests
      (MULTICYCLE_TESTS) run a second time with VMultiCycleReductions = 1 and
-     their results are filed as <test>@multicycle (with --sail, a Sail
-     configuration with that VLEN is written instead);
+     their results are filed as <test>@multicycle, and
+     xcelium_vlen<V>_llen<L>_bus<B>_xosvm.d for the tests in xosvm/, which run
+     with XOSVM (USE_XOSVM = 1) to take data access faults in user mode
+     (with --sail, a Sail configuration with that VLEN is written instead);
   2. every (test, configuration) pair is simulated from that snapshot
      (xrun -R), with the program given as +BIN_FILE=<path> (with --sail, by
      sail_riscv_sim on the test's test.axf).
@@ -96,11 +98,13 @@ CLASS_PARAMETERS = [
 CLASS_OFF = [arg for name in CLASS_PARAMETERS for arg in ("-defparam", f"testbench.{name}=0")]
 
 # Snapshot variants: "" is the default configuration, "classoff" has every vector
-# class parameter set to 0, and "multicycle" has the multi-cycle reductions
+# class parameter set to 0, "multicycle" has the multi-cycle reductions and
+# "xosvm" has the XOSVM memory protection
 VARIANT_PARAMS = {
     "": [],
     "classoff": CLASS_OFF,
     "multicycle": ["-defparam", "testbench.VMultiCycleReductions=1"],
+    "xosvm": ["-defparam", "testbench.USE_XOSVM=1"],
 }
 # Tests of SOURCE_FOLDERS that also run on the multicycle snapshot
 MULTICYCLE_TESTS = ["vred*.c", "vwred*.c"]
@@ -380,6 +384,7 @@ def main():
     tests = [Test(file, "") for folder in SOURCE_FOLDERS for file in sorted(folder.glob("*.c"))]
     if not args.sail:
         tests += [Test(file, "classoff") for file in sorted((TESTS_FOLDER / "class_disabled").glob("*.c"))]
+        tests += [Test(file, "xosvm") for file in sorted((TESTS_FOLDER / "xosvm").glob("*.c"))]
         tests += [Test(test.file, "multicycle") for test in list(tests)
                   if test.variant == "" and any(fnmatch.fnmatch(test.file.name, pattern)
                                                 for pattern in MULTICYCLE_TESTS)]

@@ -413,8 +413,10 @@ module vectorDecode
                                 decode_vector_load  = VLM;
                                 decode_vector_store = VSM;
                             end
-                        /* Fault-only-first (10000) is not implemented yet, */
-                        /* and there is no fault-only-first store           */
+                        /* There is no fault-only-first store */
+                        5'b10000:
+                            if (fields_legal)
+                                decode_vector_load  = VLEFF;
                         default: ;
                     endcase
                 2'b10:
@@ -464,7 +466,7 @@ module vectorDecode
     assign gather_vector = (op == VRGATHER && opCat == OPIVV) || (op == VRGATHEREI16);
 
     logic is_load, is_store;
-    assign is_load  = (op inside {VLE, VLSE, VLXE, VLR, VLM});
+    assign is_load  = (op inside {VLE, VLSE, VLXE, VLR, VLM, VLEFF});
     assign is_store = (op inside {VSE, VSSE, VSXE, VSR, VSM});
 
     always_comb begin
@@ -481,6 +483,7 @@ module vectorDecode
                 vector_ctrl_o.mem_mode    = UNIT_STRIDED;
             vector_ctrl_o.mem_whole_reg   = (op inside {VLR, VSR});
             vector_ctrl_o.mem_mask        = (op inside {VLM, VSM});
+            vector_ctrl_o.mem_fault_only_first = (op == VLEFF);
             vector_ctrl_o.mem_nf          = nf;
             unique case (funct3)
                 3'b000:  vector_ctrl_o.mem_eew = EW8;

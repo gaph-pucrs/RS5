@@ -74,7 +74,12 @@ module vectorUnit
     /* The rounding mode of the fixed-point instructions, and a write of */
     /* an element that saturated (vxsat)                                  */
     input   logic [1:0]            vxrm_i,
-    output  logic                  vxsat_set_o
+    output  logic                  vxsat_set_o,
+
+    /* An access fault of a vector load reaches execute; the unit tells */
+    /* whether it suppresses it (fault-only-first, element other than 0) */
+    input   logic                  load_fault_i,
+    output  logic                  load_fault_suppressed_o
 );
 
     localparam VLENB = VLEN/8;
@@ -118,6 +123,9 @@ module vectorUnit
     logic [4:0]       cycle_count_vd;
     logic             hazard_detected;
     logic             hold, hold_widening, hold_alu, hold_lsu;
+    /* Fault-only-first: vl trimmed when the instruction ends */
+    logic                   vl_trim_write;
+    logic [$bits(VLEN)-1:0] vl_trim;
     logic             should_stall;
 
     logic [VLEN-1:0]  first_operand, second_operand, third_operand;
@@ -213,7 +221,9 @@ module vectorUnit
         .vlmul                  (vlmul),
         .vl                     (vl),
         .vl_next                (vl_next),
-        .vl_bits                (vl_bits)
+        .vl_bits                (vl_bits),
+        .vl_trim_i              (vl_trim_write),
+        .vl_trim_value_i        (vl_trim)
     );
 
 //////////////////////////////////////////////////////////////////////////////
@@ -583,6 +593,35 @@ module vectorUnit
     assign segment_field_done = (state == V_EXEC) && (next_state == V_IDLE) && segment_more_fields;
 
     assign hold_o = enable_i && (next_state == V_EXEC || hazard_detected == 1'b1 || slide_setup || gather_hold || segment_field_done);
+
+    /* Fault-only-first: an access fault on an element other than 0 is not */
+    /* a trap; vl is trimmed to the lowest such element when the           */
+    /* instruction ends. The other elements are loaded as usual, and the   */
+    /* faulting accesses write unspecified values, which the spec allows   */
+    /* past the trimmed vl.                                                */
+    logic                   instruction_done;
+    logic [$bits(VLEN)-1:0] fault_element;
+    logic                   vl_trim_valid;
+
+    assign instruction_done        = !should_stall && !hold && state == V_EXEC && next_state == V_IDLE
+                                  && !segment_more_fields;
+    assign load_fault_suppressed_o = load_fault_i && op_vload && vctrl_i.mem_fault_only_first
+                                  && (fault_element != '0);
+    assign vl_trim_write           = instruction_done && vl_trim_valid;
+
+    always_ff @(posedge clk or negedge reset_n) begin
+        if (!reset_n) begin
+            vl_trim_valid <= 1'b0;
+            vl_trim       <= '0;
+        end
+        else if (!enable_i || instruction_done) begin
+            vl_trim_valid <= 1'b0;
+        end
+        else if (load_fault_suppressed_o && (!vl_trim_valid || fault_element < vl_trim)) begin
+            vl_trim_valid <= 1'b1;
+            vl_trim       <= fault_element;
+        end
+    end
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n)
@@ -1421,6 +1460,7 @@ module vectorUnit
         .mask_sew16             (mask_sew16),
         .mask_sew32             (mask_sew32),
         .hold_o                 (hold_lsu),
+        .fault_element_o        (fault_element),
 
         .mem_address_o          (mem_address_o),
         .mem_read_enable_o      (mem_read_enable_o),

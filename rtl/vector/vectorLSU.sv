@@ -58,6 +58,9 @@ module vectorLSU
     input  logic [7:0][(VLENB/4)-1:0] mask_sew32,
 
     output logic                      hold_o,
+    /* Index of the first element of the access issued in the previous */
+    /* cycle, whose access fault reaches execute in this one            */
+    output logic [$bits(VLEN)-1:0]    fault_element_o,
 
     output logic [31:0]               mem_address_o,
     output logic                      mem_read_enable_o,
@@ -299,6 +302,13 @@ module vectorLSU
             elementsProcessedRegister <= '0;
         else if (!stall && !indexed_wait_update_index_reg)
             elementsProcessedRegister <= nextElementsProcessedRegister;
+    end
+
+    always_ff @(posedge clk or negedge reset_n) begin
+        if (!reset_n)
+            fault_element_o <= '0;
+        else if (!stall)
+            fault_element_o <= elementsProcessedTotal;
     end
 
     always_ff @(posedge clk or negedge reset_n) begin

@@ -260,8 +260,8 @@ package RS5_pkg;
         // Gather and compress (VGatherEnable)
         VRGATHER, VRGATHEREI16, VCOMPRESS,
         // Loads: unit-stride, strided, indexed (ordered and unordered),
-        // whole register and mask
-        VLE, VLSE, VLXE, VLR, VLM,
+        // whole register, mask and unit-stride fault-only-first
+        VLE, VLSE, VLXE, VLR, VLM, VLEFF,
         // Stores
         VSE, VSSE, VSXE, VSR, VSM
     } iTypeVector_e;
@@ -352,12 +352,15 @@ package RS5_pkg;
     /* not decode the operation in its execute cycle.                     */
     typedef struct packed {
         // Operation classes
-        logic        load;                 // VLE, VLSE, VLXE, VLR, VLM
+        logic        load;                 // VLE, VLSE, VLXE, VLR, VLM, VLEFF
         logic        store;                // VSE, VSSE, VSXE, VSR, VSM
         // Loads and stores ('0 for the other operations)
         addrModes_e  mem_mode;             // VL*E and VS*E
         logic        mem_whole_reg;        // VLR, VSR
         logic        mem_mask;             // VLM, VSM
+        // An access fault on an element other than 0 trims vl to it
+        // instead of trapping
+        logic        mem_fault_only_first; // VLEFF
         vew_e        mem_eew;              // width field
         logic [2:0]  mem_nf;               // nf field
         // The form of the instruction (F_V, F_X, F_I or F_NONE)

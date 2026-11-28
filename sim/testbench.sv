@@ -38,7 +38,8 @@ module testbench
     localparam mul_e         MULEXT          = MUL_M;
     localparam atomic_e      AMOEXT          = AMO_A;
     localparam bit           COMPRESSED      = 1'b1;
-    localparam bit           USE_XOSVM       = 1'b0;
+    /* The XOSVM tests (app/.../vector-tests/xosvm) run with it set */
+    parameter  bit           USE_XOSVM       = 1'b0;
     localparam bit           USE_ZKNE        = 1'b0;
     localparam bit           USE_ZICOND      = 1'b0;
     localparam bit           USE_ZCB         = 1'b0;

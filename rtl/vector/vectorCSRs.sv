@@ -41,7 +41,10 @@ module vectorCSRs
     output  logic[$bits(VLEN)-1:0]  vl,
     output  logic[$bits(VLEN)-1:0]  vl_next,
     /* Bit i set for the elements i below vl, written with vl */
-    output  logic [VLEN-1:0]        vl_bits
+    output  logic [VLEN-1:0]        vl_bits,
+    /* A fault-only-first load trims vl to vl_trim_value_i */
+    input   logic                   vl_trim_i,
+    input   logic[$bits(VLEN)-1:0]  vl_trim_value_i
 );
 
     logic [$bits(VLENB)-1:0] elementsPerRegister;
@@ -151,6 +154,10 @@ module vectorCSRs
             vl          <= vl_next;
             /* VLEN + 1 bits so vl = VLEN fits; truncated */
             vl_bits     <= VLEN'(~({(VLEN+1){1'b1}} << vl_next));
+        end
+        else if (vl_trim_i) begin
+            vl          <= vl_trim_value_i;
+            vl_bits     <= VLEN'(~({(VLEN+1){1'b1}} << vl_trim_value_i));
         end
     end
 

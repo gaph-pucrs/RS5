@@ -583,6 +583,12 @@ module execute
     logic        vector_wr_en;
     logic        hold_vector;
 
+    /* A fault-only-first vector load takes no trap for an access fault */
+    /* on an element other than 0: the vector unit trims vl instead      */
+    logic vector_fault_suppressed;
+    logic load_fault;
+    assign load_fault = exc_load_access_fault_i && !vector_fault_suppressed;
+
     if (VEnable) begin : v_gen_on
         /* Vector instructions trap when the vector state is Off, when vtype  */
         /* is illegal (vill) and the instruction depends on it, when the     */
@@ -645,11 +651,14 @@ module execute
             .res_scalar_o           (vector_scalar_result),
             .wr_en_scalar_o         (vector_wr_en),
             .vxrm_i                 (vxrm_i),
-            .vxsat_set_o            (vxsat_set_o)
+            .vxsat_set_o            (vxsat_set_o),
+            .load_fault_i           (exc_load_access_fault_i),
+            .load_fault_suppressed_o(vector_fault_suppressed)
         );
     end
     else begin : v_gen_off
         assign exc_ilegal_vector = 1'b0;
+        assign vector_fault_suppressed = 1'b0;
         assign vector_dirty_o    = 1'b0;
         assign vxsat_set_o       = 1'b0;
         assign hold_vector  = '0;
@@ -976,7 +985,7 @@ module execute
 // Output Registers
 ////////////////////////////////////////////////////////////////////////////////
 
-    assign hold_o = (hold_div || hold_mul  || hold_xkyber || hold_vector || atomic_hold) && !exc_load_access_fault_i;
+    assign hold_o = (hold_div || hold_mul  || hold_xkyber || hold_vector || atomic_hold) && !load_fault;
 
     wb_ctrl_t wb_ctrl_next;
     always_comb begin
@@ -1089,7 +1098,7 @@ module execute
     assign raise_exception = (
         ctrl_i.exc_inst_access_fault ||
         ctrl_i.exc_ilegal_inst ||
-        exc_load_access_fault_i ||
+        load_fault ||
         illegal_mret ||
         ctrl_i.is_ecall || ctrl_i.is_ebreak ||
         exc_ilegal_csr_inst ||
@@ -1114,7 +1123,7 @@ module execute
     assign interrupt_ack_o = interrupt_ack && !stall;
 
     always_comb begin
-        if (exc_load_access_fault_i)    /* Highest priority because it happened last cycle */
+        if (load_fault)    /* Highest priority because it happened last cycle */
             exception_code_o  = mem_store_access ? STORE_AMO_ACCESS_FAULT : LOAD_ACCESS_FAULT;
         else if (ctrl_i.exc_inst_access_fault)
             exception_code_o  = INSTRUCTION_ACCESS_FAULT;
@@ -1142,6 +1151,6 @@ module execute
             pc_r <= pc_i;
     end
 
-    assign pc_exc_o = exc_load_access_fault_i ? pc_r : pc_i;
+    assign pc_exc_o = load_fault ? pc_r : pc_i;
 
 endmodule
