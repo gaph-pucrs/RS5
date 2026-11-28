@@ -18,7 +18,8 @@ module vectorLSU
     parameter int VLEN      = 64,
     parameter int VLENB     = 8,
     parameter int BUS_WIDTH = 32,
-    parameter bit VIndexedMemEnable = 1'b1
+    parameter bit VIndexedMemEnable = 1'b1,
+    parameter bit VSegmentEnable    = 1'b1
 ) (
     input  logic                      clk,
     input  logic                      reset_n,
@@ -29,6 +30,10 @@ module vectorLSU
     input  addrModes_e                addrMode,
     input  vew_e                      data_width,
     input  vew_e                      index_width,
+    /* Segments: nf of the instruction (0 when it is not a segment */
+    /* access) and the field being accessed                        */
+    input  logic [2:0]                segment_nf_i,
+    input  logic [2:0]                field_i,
     input  logic [31:0]               base_address_i,
     input  logic [31:0]               stride_i,
     input  logic [VLEN-1:0]           indexed_offsets_i,
@@ -76,6 +81,26 @@ module vectorLSU
 //////////////////////////////////////////////////////////////////////////////
 // Decoding
 //////////////////////////////////////////////////////////////////////////////
+
+    /* A unit-stride segment access runs as a strided one, field by field, */
+    /* with a stride of NFIELDS elements; every segment access adds the    */
+    /* offset of the field, field_i elements, to the base address           */
+    logic        segment_unit;
+    logic        unit_stride, strided;
+    logic [31:0] stride;
+    logic [31:0] field_offset;
+
+    assign segment_unit = VSegmentEnable && (addrMode == UNIT_STRIDED) && (segment_nf_i != '0);
+    assign unit_stride  = (addrMode == UNIT_STRIDED) && !segment_unit;
+    assign strided      = (addrMode == STRIDED) || segment_unit;
+    assign field_offset = VSegmentEnable ? (32'(field_i) << data_width) : '0;
+
+    always_comb begin
+        if (segment_unit)
+            stride = (32'(segment_nf_i) + 32'd1) << data_width;
+        else
+            stride = stride_i;
+    end
 
     /* Indexed accesses: each pass covers the elements of one register of */
     /* the wider of the data and the offsets; the narrower stays on one    */
@@ -136,7 +161,7 @@ module vectorLSU
     assign indexed_wait_update_index_reg = (state == VLSU_FIRST_CYCLE && indexed && hold_o != 1'b1);
 
     always_comb begin
-        if (addrMode == UNIT_STRIDED) begin
+        if (unit_stride) begin
             unique case(data_width)
                 EW8:     next_cycle_is_last = ((elementsPerRegister - nextElementsProcessedRegister) <= ELEMENTS_PER_ACCESS_EW8);
                 EW16:    next_cycle_is_last = ((elementsPerRegister - nextElementsProcessedRegister) <= ELEMENTS_PER_ACCESS_EW16);
@@ -195,7 +220,7 @@ module vectorLSU
                 ||  (vlmul == LMUL_4  && reg_count < 4)
                 ||  (vlmul == LMUL_8  && reg_count < 8)
                 ) && !vector_process_done)
-                    if (base_address_i[1:0] == 2'b00 && addrMode == UNIT_STRIDED && (ELEMENTS_PER_ACCESS_EW8 == VLEN/8 || ELEMENTS_PER_ACCESS_EW16 == VLEN/16 || ELEMENTS_PER_ACCESS_EW32 == VLEN/32)) begin
+                    if (base_address_i[1:0] == 2'b00 && unit_stride && (ELEMENTS_PER_ACCESS_EW8 == VLEN/8 || ELEMENTS_PER_ACCESS_EW16 == VLEN/16 || ELEMENTS_PER_ACCESS_EW32 == VLEN/32)) begin
                         next_state = VLSU_LAST_CYCLE;
                     end
                     else begin
@@ -220,7 +245,7 @@ module vectorLSU
 
     assign offset = indexed ? offset_indexed : offset_strided;
 
-    assign address = base_address_i + offset;
+    assign address = base_address_i + field_offset + offset;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
@@ -230,7 +255,7 @@ module vectorLSU
             if (state == VLSU_IDLE) begin
                 offset_strided <= '0;
             end
-            else if (addrMode == UNIT_STRIDED && state != VLSU_DELAY) begin
+            else if (unit_stride && state != VLSU_DELAY) begin
                 if (base_address_i[1:0] == 2'b00 && (ELEMENTS_PER_ACCESS_EW8 == VLEN/8 || ELEMENTS_PER_ACCESS_EW16 == VLEN/16 || ELEMENTS_PER_ACCESS_EW32 == VLEN/32)) begin
                     if (state == VLSU_LAST_CYCLE) begin
                         offset_strided <= offset_strided + 32'(ELEMENTS_PER_ACCESS_EW8);
@@ -244,9 +269,9 @@ module vectorLSU
                     endcase
                 end
             end
-            else if (addrMode == STRIDED) begin
+            else if (strided) begin
                 if (!(state inside {VLSU_LAST_CYCLE, VLSU_DELAY}))
-                    offset_strided <= offset_strided + stride_i;
+                    offset_strided <= offset_strided + stride;
             end
         end
     end
@@ -288,7 +313,7 @@ module vectorLSU
     end
 
     always_comb begin
-        if (addrMode == UNIT_STRIDED) begin
+        if (unit_stride) begin
             if (state == VLSU_FIRST_CYCLE && base_address_i[1:0] == 2'b00
                 && (ELEMENTS_PER_ACCESS_EW8 == VLEN/8 || ELEMENTS_PER_ACCESS_EW16 == VLEN/16 || ELEMENTS_PER_ACCESS_EW32 == VLEN/32)) begin
                 elementsProcessedCycle = '0;
@@ -371,7 +396,7 @@ module vectorLSU
     logic [4:0] shift_amount;
 
     always_comb begin
-        if (addrMode == UNIT_STRIDED) begin
+        if (unit_stride) begin
             if (data_width == EW8) begin
                 if(state == VLSU_FIRST_CYCLE) begin
                     for (int i = 0, int j = 0; i < ELEMENTS_PER_ACCESS_EW8; i++)
@@ -493,7 +518,7 @@ module vectorLSU
 
     always_comb begin
         write_data = '0;
-        if (addrMode == UNIT_STRIDED) begin
+        if (unit_stride) begin
             unique case (data_width)
                 EW8: begin
                     for (int i = 0; i < ELEMENTS_PER_ACCESS_EW8; i++)
@@ -536,7 +561,7 @@ module vectorLSU
 // Temporal barrier
 //////////////////////////////////////////////////////////////////////////////
 
-    addrModes_e              addrMode_r;
+    logic                    unit_stride_r;
     logic [1:0]              address_r;
     logic [1:0]              address_2r;
     vector_lsu_states_e      state_r;
@@ -551,7 +576,7 @@ module vectorLSU
         if (!stall) begin
             address_r  <= address[1:0];
             address_2r <= address_r;
-            addrMode_r <= addrMode;
+            unit_stride_r <= unit_stride;
         end
     end
 
@@ -614,7 +639,7 @@ module vectorLSU
 
     always_comb begin
         read_data_8b = '{default:0};
-        if (addrMode_r != UNIT_STRIDED || (addrMode_r == UNIT_STRIDED && state_2r == VLSU_FIRST_CYCLE)) begin
+        if (!unit_stride_r || state_2r == VLSU_FIRST_CYCLE) begin
             case (address_2r[1:0])
                 2'b11: begin
                     for (int i = 0; i < ELEMENTS_PER_ACCESS_EW8-3; i++) begin
@@ -647,7 +672,7 @@ module vectorLSU
 
     always_comb begin
         read_data_16b = '{default:0};
-        if (addrMode_r != UNIT_STRIDED || (addrMode_r == UNIT_STRIDED && state_2r == VLSU_FIRST_CYCLE)) begin
+        if (!unit_stride_r || state_2r == VLSU_FIRST_CYCLE) begin
             case (address_2r[1])
                 1'b1:
                     for (int i = 0; i < ELEMENTS_PER_ACCESS_EW16-1; i++) begin
@@ -720,7 +745,7 @@ module vectorLSU
 
     always_comb begin
         if (is_vstore_i) begin
-            if (addrMode == UNIT_STRIDED)
+            if (unit_stride)
                 mem_write_enable_o = (state inside{VLSU_FIRST_CYCLE, VLSU_EXEC, VLSU_LAST_CYCLE})
                                     ? mem_write_enable
                                     : '0;

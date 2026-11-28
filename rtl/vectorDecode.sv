@@ -35,7 +35,8 @@ module vectorDecode
     parameter bit           VSlideEnable     = 1'b1,
     parameter bit           VGatherEnable    = 1'b1,
     parameter bit           VFixedPointEnable = 1'b1,
-    parameter bit           VIndexedMemEnable = 1'b1
+    parameter bit           VIndexedMemEnable = 1'b1,
+    parameter bit           VSegmentEnable    = 1'b1
 )
 (
     /* The opcode (bits 6:0) is decoded by the decode stage, into instruction_operation_i */
@@ -382,6 +383,10 @@ module vectorDecode
     /* NFIELDS = nf + 1 must be 1, 2, 4 or 8, and vd a multiple of it */
     assign whole_reg_legal = vm && (nf inside {3'd0, 3'd1, 3'd3, 3'd7}) && ((vd[2:0] & nf) == '0);
 
+    /* Segments (nf != 0) of the unit-stride, strided and indexed accesses */
+    logic fields_legal;
+    assign fields_legal = (nf == '0) || VSegmentEnable;
+
     /* The load and the store of each addressing mode, VNOP when reserved */
     always_comb begin
         decode_vector_load  = VNOP;
@@ -390,9 +395,8 @@ module vectorDecode
             unique case (mop)
                 2'b00:
                     unique case (lumop)
-                        /* Segments (nf != 0) are not implemented yet */
                         5'b00000:
-                            if (nf == '0) begin
+                            if (fields_legal) begin
                                 decode_vector_load  = VLE;
                                 decode_vector_store = VSE;
                             end
@@ -413,15 +417,14 @@ module vectorDecode
                         /* and there is no fault-only-first store           */
                         default: ;
                     endcase
-                /* Strided and indexed segments are not implemented yet */
                 2'b10:
-                    if (nf == '0) begin
+                    if (fields_legal) begin
                         decode_vector_load  = VLSE;
                         decode_vector_store = VSSE;
                     end
                 /* Indexed, unordered (01) and ordered (11) */
                 default:
-                    if (nf == '0 && VIndexedMemEnable) begin
+                    if (fields_legal && VIndexedMemEnable) begin
                         decode_vector_load  = VLXE;
                         decode_vector_store = VSXE;
                     end

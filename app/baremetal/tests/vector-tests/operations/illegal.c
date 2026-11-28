@@ -41,10 +41,10 @@ void TEST_CASE1(void) {
   EXPECT_ILLEGAL(26, 0x02057087); // vle64.v (EEW = 64)
   EXPECT_ILLEGAL(27, 0x020570a7); // vse64.v (EEW = 64)
   EXPECT_ILLEGAL(28, 0x12050087); // vle8.v with mew = 1
-  // Segments and fault-only-first are legal in Zve32x and run on Sail; RS5 traps until they are implemented
-  SKIP_ON_SAIL(EXPECT_ILLEGAL(29, 0x22050107)); // vlseg2e8.v
-  SKIP_ON_SAIL(EXPECT_ILLEGAL(30, 0x2ab50107)); // vlsseg2e8.v
-  SKIP_ON_SAIL(EXPECT_ILLEGAL(31, 0x22050127)); // vsseg2e8.v
+  EXPECT_LEGAL(29, 0x22050107); // vlseg2e8.v v2, (a0)
+  EXPECT_LEGAL(30, 0x2a050107); // vlsseg2e8.v v2, (a0), x0
+  EXPECT_LEGAL(31, 0x22050127); // vsseg2e8.v v2, (a0)
+  // Fault-only-first is legal in Zve32x and runs on Sail; RS5 traps until it is implemented
   SKIP_ON_SAIL(EXPECT_ILLEGAL(32, 0x03050087)); // vle8ff.v
   EXPECT_ILLEGAL(33, 0x02150087); // unit-stride load lumop 00001
   EXPECT_ILLEGAL(34, 0x030500a7); // unit-stride store sumop 10000
@@ -425,6 +425,24 @@ void TEST_CASE2(void) {
   EXPECT_ILLEGAL(345, 0x06150087); // vluxei8.v v1, (a0), v1 (offsets EMUL = 1/4 under vd)
   VSET(16, e16, m1);
   EXPECT_ILLEGAL(346, 0x061500a7); // vsuxei8.v v1, (a0), v1 (data and offsets with different EEWs)
+
+  // Segments: EMUL*NFIELDS at most 8, the last field below v32, each field
+  // aligned to EMUL, and no field of an indexed segment load over the offsets
+  VSET(16, e8, m4);
+  EXPECT_LEGAL(347, 0x22050407); // vlseg2e8.v v8, (a0) (EMUL*NFIELDS = 8)
+  EXPECT_ILLEGAL(348, 0x42050407); // vlseg3e8.v v8, (a0) (EMUL*NFIELDS = 12)
+  VSET(16, e8, m1);
+  EXPECT_LEGAL(349, 0xe2050c07); // vlseg8e8.v v24, (a0)
+  // Sail 0.12 traps neither on a segment past v31 nor on the fields of an
+  // indexed segment load over its offsets
+  SKIP_ON_SAIL(EXPECT_ILLEGAL(350, 0xe2050c87)); // vlseg8e8.v v25, (a0) (past v31)
+  SKIP_ON_SAIL(EXPECT_ILLEGAL(351, 0x26350107)); // vluxseg2ei8.v v2, (a0), v3 (field 1 over the offsets)
+  SKIP_ON_SAIL(EXPECT_ILLEGAL(352, 0x26250107)); // vluxseg2ei8.v v2, (a0), v2 (field 0 over the offsets)
+  SKIP_ON_SAIL(EXPECT_ILLEGAL(353, 0x42050f27)); // vsseg3e8.v v30, (a0) (past v31)
+  EXPECT_LEGAL(354, 0x62055107); // vlseg4e16.v v2, (a0) (EMUL = 2, EMUL*NFIELDS = 8)
+  EXPECT_ILLEGAL(355, 0xe2055107); // vlseg8e16.v v2, (a0) (EMUL*NFIELDS = 16)
+  VSET(16, e8, m2);
+  EXPECT_ILLEGAL(356, 0x22050087); // vlseg2e8.v v1, (a0) (fields not aligned to EMUL = 2)
 }
 
 int main(void) {

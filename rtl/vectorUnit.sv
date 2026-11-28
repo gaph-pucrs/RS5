@@ -32,6 +32,7 @@ module vectorUnit
     parameter bit           VGatherEnable         = 1'b1,
     parameter bit           VFixedPointEnable     = 1'b1,
     parameter bit           VIndexedMemEnable     = 1'b1,
+    parameter bit           VSegmentEnable        = 1'b1,
     parameter bit           VMultiCycleReductions = 1'b0
 )
 (
@@ -455,6 +456,39 @@ module vectorUnit
             mem_slice_shift = '0;
     end
 
+    /* Segments: NFIELDS = nf + 1 fields, each a data group of EMUL         */
+    /* registers (one for a fractional EMUL) right after the previous one.  */
+    /* The instruction runs once per field, field_count, going through      */
+    /* V_IDLE between them, with the address and the registers of the field */
+    logic       mem_segment;
+    logic       segment_more_fields;
+    logic [4:0] mem_data_regs;
+    logic [6:0] mem_segment_regs;
+    logic [2:0] field_count;
+    logic [4:0] field_reg_base;
+
+    assign mem_segment         = VSegmentEnable && (vctrl_i.load || vctrl_i.store) && !vctrl_i.mem_whole_reg
+                              && (vctrl_i.mem_nf != '0);
+    assign segment_more_fields = mem_segment && (field_count < vctrl_i.mem_nf);
+
+    always_comb begin
+        if (mem_indexed)
+            mem_data_regs = {1'b0, lmul_regs};
+        else
+            mem_data_regs = mem_emul_regs;
+    end
+
+    always_comb begin
+        if (mem_segment)
+            mem_segment_regs = 7'(mem_data_regs) * 7'({1'b0, vctrl_i.mem_nf} + 4'd1);
+        else
+            mem_segment_regs = 7'(mem_data_regs);
+    end
+
+    assign field_reg_base = 5'(field_count) * mem_data_regs;
+
+    /* Segments: EMUL*NFIELDS at most 8 and the last field below v32; an   */
+    /* indexed segment load cannot write over its offsets.                */
     /* Unit-stride and strided: EMUL from 1/8 to 8 and the data group     */
     /* aligned to it. Indexed: data aligned to LMUL, offsets with EMUL    */
     /* from 1/8 to 8 and aligned to it. A load may write over its offsets */
@@ -478,7 +512,10 @@ module vectorUnit
                             ||  ( mem_index_narrower && vctrl_i.load
                                 && widening_overlap(rd, {1'b0, lmul_regs}, rs2, mem_emul_regs, mem_emul_ge1))
                             ||  ( mem_indexed && vctrl_i.store && !mem_eew_is_sew
-                                && groups_overlap(rd, {1'b0, lmul_regs}, rs2, mem_emul_regs))
+                                && groups_overlap(rd, mem_segment_regs[4:0], rs2, mem_emul_regs))
+                            ||  ( mem_segment && (mem_segment_regs > 7'd8 || 7'(rd) + mem_segment_regs > 7'd32))
+                            ||  ( mem_segment && mem_indexed && vctrl_i.load
+                                && groups_overlap(rd, mem_segment_regs[4:0], rs2, mem_emul_regs))
                             );
 
     /* Elements done per cycle: one destination register, one source     */
@@ -541,7 +578,24 @@ module vectorUnit
     /* them                                                               */
     logic gather_hold;
 
-    assign hold_o = enable_i && (next_state == V_EXEC || hazard_detected == 1'b1 || slide_setup || gather_hold);
+    /* A segment access goes back to V_IDLE after each field but the last */
+    logic segment_field_done;
+    assign segment_field_done = (state == V_EXEC) && (next_state == V_IDLE) && segment_more_fields;
+
+    assign hold_o = enable_i && (next_state == V_EXEC || hazard_detected == 1'b1 || slide_setup || gather_hold || segment_field_done);
+
+    always_ff @(posedge clk or negedge reset_n) begin
+        if (!reset_n)
+            field_count <= '0;
+        else if (!enable_i)
+            field_count <= '0;
+        else if (!should_stall && !hold && state == V_EXEC && next_state == V_IDLE) begin
+            if (segment_more_fields)
+                field_count <= field_count + 3'd1;
+            else
+                field_count <= '0;
+        end
+    end
 
     /* The instruction stays in execute while the bus is stalled: hold its last
      * cycle so it is not restarted; earlier cycles keep computing. Loads and
@@ -913,7 +967,7 @@ module vectorUnit
 
     assign rs1_addr = src_reg_offset + rs1;
     assign rs2_addr = src2_reg_offset + rs2;
-    assign rd_addr  = cycle_count + rd;
+    assign rd_addr  = cycle_count + rd + field_reg_base;
 
     /* vectorPermute takes over the register bank while it runs a gather */
     logic             gather_active;
@@ -929,7 +983,7 @@ module vectorUnit
         end
         /* Wider offsets: one register of data for 2 or 4 passes */
         else if (op_vstore && mem_index_wider) begin
-            vs1_addr = rd + 5'(cycle_count >> mem_slice_shift);
+            vs1_addr = rd + field_reg_base + 5'(cycle_count >> mem_slice_shift);
         end
         else if (op_vstore) begin
             vs1_addr = rd_addr;
@@ -998,9 +1052,9 @@ module vectorUnit
                 vd_addr <= rd + (cycle_count_vd >> 1);
             /* Indexed with wider offsets: 2 or 4 passes per destination register */
             else if (mem_index_wider)
-                vd_addr <= rd + 5'(cycle_count_vd >> mem_slice_shift);
+                vd_addr <= rd + field_reg_base + 5'(cycle_count_vd >> mem_slice_shift);
             else
-                vd_addr <= rd + cycle_count_vd;
+                vd_addr <= rd + field_reg_base + cycle_count_vd;
             vd_addr_r <= vd_addr;
         end
     end
@@ -1338,7 +1392,8 @@ module vectorUnit
         .VLEN              (VLEN             ),
         .VLENB             (VLENB            ),
         .BUS_WIDTH         (BUS_WIDTH        ),
-        .VIndexedMemEnable (VIndexedMemEnable)
+        .VIndexedMemEnable (VIndexedMemEnable),
+        .VSegmentEnable    (VSegmentEnable   )
     ) vectorLSU1 (
         .clk                    (clk),
         .reset_n                (reset_n),
@@ -1346,6 +1401,8 @@ module vectorUnit
         .addrMode               (vctrl_i.mem_mode),
         .data_width             (vsew_effective),
         .index_width            (vctrl_i.mem_eew),
+        .segment_nf_i           (mem_segment ? vctrl_i.mem_nf : 3'd0),
+        .field_i                (field_count),
         .base_address_i         (op1_scalar_i),
         .stride_i               (op2_scalar_i),
         .indexed_offsets_i      (first_operand),

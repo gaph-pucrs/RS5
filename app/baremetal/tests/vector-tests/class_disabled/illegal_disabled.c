@@ -73,6 +73,10 @@ void TEST_CASE1(void) {
   EXPECT_ILLEGAL(59, 0x062500a7); // vsuxei8.v v1, (a0), v2 (VIndexedMemEnable)
   EXPECT_ILLEGAL(60, 0x0e2500a7); // vsoxei8.v v1, (a0), v2 (VIndexedMemEnable)
   EXPECT_LEGAL(61, 0x0a050087); // vlse8.v v1, (a0), x0
+  EXPECT_ILLEGAL(62, 0x22050107); // vlseg2e8.v v2, (a0) (VSegmentEnable)
+  EXPECT_ILLEGAL(63, 0x2a050107); // vlsseg2e8.v v2, (a0), x0 (VSegmentEnable)
+  EXPECT_ILLEGAL(64, 0x22050127); // vsseg2e8.v v2, (a0) (VSegmentEnable)
+  EXPECT_LEGAL(65, 0x22850107); // vl2re8.v v2, (a0) (whole register, nf = 1)
 }
 
 int main(void) {

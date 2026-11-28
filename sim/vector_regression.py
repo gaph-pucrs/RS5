@@ -91,7 +91,7 @@ CLASS_PARAMETERS = [
     "VLogicEnable", "VMinMaxEnable", "VMergeEnable", "VDivEnable",
     "VRedLogicEnable", "VRedMinMaxEnable", "VRedSumEnable", "VCarryEnable",
     "VMaskBitsEnable", "VSlideEnable", "VGatherEnable", "VFixedPointEnable",
-    "VIndexedMemEnable",
+    "VIndexedMemEnable", "VSegmentEnable",
 ]
 CLASS_OFF = [arg for name in CLASS_PARAMETERS for arg in ("-defparam", f"testbench.{name}=0")]
 
