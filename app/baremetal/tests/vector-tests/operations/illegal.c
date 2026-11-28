@@ -350,6 +350,16 @@ void TEST_CASE2(void) {
   EXPECT_ILLEGAL(295, 0x3a830257); // vrgatherei16.vv v4, v8, v6 (vs1 not aligned to EMUL = 4)
   VSET(16, e8, m8);
   EXPECT_ILLEGAL(296, 0x3b0c0457); // vrgatherei16.vv v8, v16, v24 (EMUL = 16)
+
+  // vcompress, at SEW = 8 and LMUL = 2: unmasked only, vd cannot overlap vs2
+  // or the mask register vs1
+  VSET(16, e8, m2);
+  EXPECT_LEGAL(297, 0x5e642257); // vcompress.vm v4, v6, v8
+  EXPECT_ILLEGAL(298, 0x5e442257); // vcompress.vm v4, v4, v8 (vd over vs2)
+  EXPECT_ILLEGAL(299, 0x5e62a257); // vcompress.vm v4, v6, v5 (vd over vs1)
+  EXPECT_ILLEGAL(300, 0x5e542257); // vcompress.vm v4, v5, v8 (vs2 not aligned to LMUL)
+  EXPECT_ILLEGAL(301, 0x5c642257); // vcompress.vm v4, v6, v8 with vm = 0
+  EXPECT_LEGAL(302, 0x5e222057); // vcompress.vm v0, v2, v4
 }
 
 int main(void) {

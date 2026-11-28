@@ -428,7 +428,7 @@ static inline unsigned long current_vlmax(void) {
     printf("PASSED.\n");                                                              \
   } while (0)
 
-// Whole register groups, at any VLEN, for the slides and the gathers.
+// Whole register groups, at any VLEN, for the slides, gathers and vcompress.
 // VGROUP_PREP, at the LMUL of the instruction, fills the vd and vs2 groups
 // (the whole register when LMUL < 1) and v0 with fixed patterns and keeps a
 // copy of the groups, vs2 last, so that with vd = vs2 both copies hold the
@@ -437,8 +437,9 @@ static inline unsigned long current_vlmax(void) {
 // instruction, checks every element up to VLMAX: the active body elements
 // against vgroup_reference, and the masked-off and tail elements against the
 // old vd. GATHER_X is vrgather.vx and .vi, with the index in off.
+// COMPRESS takes its mask from the copy of v0, or from VGROUP_MASK.
 typedef enum { SLIDE_UP, SLIDE_DOWN, SLIDE_1UP, SLIDE_1DOWN,
-               GATHER, GATHER_EI16, GATHER_X } vgroup_op_t;
+               GATHER, GATHER_EI16, GATHER_X, COMPRESS } vgroup_op_t;
 
 static uint8_t vgroup_src_pattern[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
 static uint8_t vgroup_old_pattern[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
@@ -446,6 +447,11 @@ static uint8_t vgroup_mask_pattern[VREG_MAX_BYTES] __attribute__((aligned(64)));
 static uint8_t vgroup_src[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
 static uint8_t vgroup_old[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
 static uint8_t vgroup_index[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t vgroup_mask[VREG_MAX_BYTES] __attribute__((aligned(64)));
+// vcompress: the source element of each element of vd below the count of
+// active mask bits
+static uint16_t vgroup_compress_src[VREG_GROUP_MAX_BYTES];
+static unsigned long vgroup_compress_count;
 
 static inline void vgroup_patterns(void) {
   for (unsigned long i = 0; i < VREG_GROUP_MAX_BYTES; i++) {
@@ -497,6 +503,24 @@ static inline void vgroup_indices(unsigned isew, unsigned long vlmax) {
     asm volatile("vle" #isew ".v " #vs1 ", (%0)" ::"r"(vgroup_index) : "memory");     \
   } while (0)
 
+// The mask of a vcompress in vs1, every byte set to mask_byte, and kept as
+// the copy of v0
+#define VGROUP_MASK(vs1, mask_byte)                                                   \
+  do {                                                                                \
+    for (unsigned long b = 0; b < VREG_MAX_BYTES; b++)                                \
+      vgroup_mask[b] = (uint8_t)(mask_byte);                                          \
+    asm volatile("vl1re8.v " #vs1 ", (%0)" ::"r"(vgroup_mask) : "memory");            \
+    for (unsigned long b = 0; b < VREG_MAX_BYTES; b++)                                \
+      chk_v0[b] = vgroup_mask[b];                                                     \
+  } while (0)
+
+static inline void vgroup_compress_sources(void) {
+  vgroup_compress_count = 0;
+  for (unsigned long k = 0; k < chk_vl; k++)
+    if (chk_bit(chk_v0, k))
+      vgroup_compress_src[vgroup_compress_count++] = (uint16_t)k;
+}
+
 // Element i of vd after the instruction, with chk_vl its vl
 static inline uint32_t vgroup_reference(vgroup_op_t op, unsigned sew, unsigned long i,
                                         unsigned long vlmax, unsigned long off,
@@ -522,6 +546,10 @@ static inline uint32_t vgroup_reference(vgroup_op_t op, unsigned sew, unsigned l
       if (i == chk_vl - 1)
         return scalar & mask;
       return chk_elem(vgroup_src, i + 1, sew);
+    case COMPRESS:
+      if (i < vgroup_compress_count)
+        return chk_elem(vgroup_src, vgroup_compress_src[i], sew);
+      return chk_elem(vgroup_old, i, sew);
     default:
       if (op == GATHER_X)
         idx = off;
@@ -539,6 +567,7 @@ static inline uint32_t vgroup_reference(vgroup_op_t op, unsigned sew, unsigned l
   do {                                                                                \
     chk_vl = current_vl();                                                            \
     unsigned long vgroup_vlmax = current_vlmax();                                     \
+    vgroup_compress_sources();                                                        \
     asm volatile("vsetvli t0, %0, e8, " #lmul ", ta, ma" ::"r"(-1) : "t0");           \
     asm volatile("vse8.v " #vd ", (%0)" ::"r"(chk_got) : "memory");                   \
     printf("Checking the results of the test case %d:\n", casenum);                   \
@@ -648,6 +677,31 @@ static inline uint32_t vgroup_reference(vgroup_op_t op, unsigned sew, unsigned l
     const uint32_t scalar = 0;                                                                    \
     asm volatile("vand.vx "#register", "#register", %[A]" ::[A] "r"(scalar));                                       \
   } while(0)
+// vcompress: like VCMP, with the golden vector written for a larger VLEN,
+// but the elements of vd from the count of active bits of the mask register
+// vmask below chk_vl (CMP_VL() right after the vcompress) on keep old, the
+// value vd had before it. Checked up to the current vl.
+#define VCOMPRESS_CMP(casenum, T, sew, vd, vmask, old, golden...)                     \
+  do {                                                                                \
+    T cpr_golden[] = {golden};                                                        \
+    unsigned long cpr_n = min_vl(sizeof(cpr_golden) / sizeof(T));                     \
+    unsigned long cpr_count = 0;                                                      \
+    asm volatile("vs1r.v " #vmask ", (%0)" ::"r"(chk_v0) : "memory");                 \
+    asm volatile("vse" #sew ".v " #vd ", (%0)" ::"r"(chk_got) : "memory");            \
+    for (unsigned long k = 0; k < chk_vl; k++)                                        \
+      cpr_count += chk_bit(chk_v0, k);                                                \
+    printf("Checking the results of the test case %d:\n", casenum);                   \
+    for (unsigned long i = 0; i < cpr_n; i++) {                                       \
+      T exp = (i < cpr_count) ? cpr_golden[i] : (T)(old);                             \
+      if (((T *)chk_got)[i] != exp) {                                                 \
+        printf("Index %d FAILED. Got %x, expected %x.\n", i, ((T *)chk_got)[i], exp); \
+        num_failed++;                                                                 \
+        return;                                                                       \
+      }                                                                               \
+    }                                                                                 \
+    printf("PASSED.\n");                                                              \
+  } while (0)
+
 // Macro to set every element below vl to all ones
 #define VCLEAR_AT_ONE(register)                                                   \
   do {                                                                            \

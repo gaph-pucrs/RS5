@@ -331,7 +331,8 @@ module vectorUnit
     assign check_vs2     = !vctrl_i.vmv && !mask_full_result && !vctrl_i.mask_count;
     /* In vzext, vsext and the mask bit instructions the vs1 field selects */
     /* the operation                                                       */
-    assign check_vs1     = vs1_is_vector && !vctrl_i.reduction && !vctrl_i.integer_extension && !mask_full_result && !vctrl_i.mask_count;
+    assign check_vs1     = vs1_is_vector && !vctrl_i.reduction && !vctrl_i.integer_extension && !mask_full_result && !vctrl_i.mask_count
+                        && !vctrl_i.compress;
 
     always_comb begin
         arith_illegal = 1'b0;
@@ -394,6 +395,11 @@ module vectorUnit
         if (vctrl_i.gather_vector && groups_overlap(rd, {1'b0, lmul_regs}, rs1, vs1_regs))
                                                              arith_illegal = 1'b1;
         if (vctrl_i.gather_ei16 && vsew == EW8 && vlmul == LMUL_8)
+                                                             arith_illegal = 1'b1;
+
+        /* vcompress cannot write over its source nor its mask register vs1 */
+        if (vctrl_i.compress && (groups_overlap(rd, {1'b0, lmul_regs}, rs2, {1'b0, lmul_regs})
+                              || groups_overlap(rd, {1'b0, lmul_regs}, rs1, 5'd1)))
                                                              arith_illegal = 1'b1;
     end
 
@@ -466,7 +472,8 @@ module vectorUnit
     logic slide_setup;
     logic slide_offset_valid;
 
-    /* The gathers stay in V_IDLE while vectorPermute runs them */
+    /* The gathers and vcompress stay in V_IDLE while vectorPermute runs */
+    /* them                                                               */
     logic gather_hold;
 
     assign hold_o = enable_i && (next_state == V_EXEC || hazard_detected == 1'b1 || slide_setup || gather_hold);
@@ -1180,6 +1187,7 @@ module vectorUnit
             .gather_vector_i      (vctrl_i.gather_vector),
             .gather_ei16_i        (vctrl_i.gather_ei16),
             .gather_scalar_i      (vctrl_i.gather_scalar),
+            .compress_i           (vctrl_i.compress),
             .opCat                (opCat),
             .rd                   (rd),
             .rs1                  (rs1),

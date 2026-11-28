@@ -372,6 +372,10 @@ package RS5_pkg;
         logic        gather_vector;        // vrgather.vv, vrgatherei16.vv
         logic        gather_ei16;          // vrgatherei16.vv
         logic        gather_scalar;        // vrgather.vx, vrgather.vi
+        // vcompress.vm runs in vectorPermute like vrgather.vv, with the
+        // source element i written to element j of vd when bit i of vs1 is
+        // set (j counts the set bits)
+        logic        compress;             // vcompress.vm
         // The immediate is unsigned (shifts)
         logic        shift;
         // Datapath

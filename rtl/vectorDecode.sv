@@ -96,7 +96,7 @@ module vectorDecode
             VCPOP, VFIRST, VIOTA, VID:              return VMaskBitsEnable;
             VSLIDEUP, VSLIDEDOWN,
             VSLIDE1UP, VSLIDE1DOWN:                 return VSlideEnable;
-            VRGATHER, VRGATHEREI16:                 return VGatherEnable;
+            VRGATHER, VRGATHEREI16, VCOMPRESS:      return VGatherEnable;
             default:                                return 1'b1;
         endcase
     endfunction
@@ -273,6 +273,8 @@ module vectorDecode
             6'b010000:     opm = '{vwxunary0,   F_VX};
             6'b010010:     opm = '{vxunary0,    F_V};
             6'b010100:     opm = '{vmunary0,    F_V};
+            /* vcompress only exists as .vm (OPMVV), unmasked */
+            6'b010111:     opm = '{vm ? VCOMPRESS : VNOP, F_V};
             /* Mask logical only exists as .mm (OPMVV), unmasked */
             6'b011000:     opm = '{vm ? VMANDN : VNOP, F_V};
             6'b011001:     opm = '{vm ? VMAND  : VNOP, F_V};
@@ -434,8 +436,8 @@ module vectorDecode
         vector_ctrl_o.load                = (op == VLD);
         vector_ctrl_o.store               = (op == VST);
         vector_ctrl_o.vset                = (op inside {VSETVL, VSETVLI, VSETIVLI});
-        /* vrgather.vv and vrgatherei16.vv do not enter V_EXEC */
-        vector_ctrl_o.starts_exec         = !(op inside {VNOP, VSETVL, VSETVLI, VSETIVLI}) && !gather_vector;
+        /* vrgather.vv, vrgatherei16.vv and vcompress do not enter V_EXEC */
+        vector_ctrl_o.starts_exec         = !(op inside {VNOP, VSETVL, VSETVLI, VSETIVLI, VCOMPRESS}) && !gather_vector;
         vector_ctrl_o.arith_checked       = !(op inside {VNOP, VSETVL, VSETVLI, VSETIVLI, VMVR, VMVXS, VMVSX, VLD, VST});
         vector_ctrl_o.vmv                 = (op == VMV);
         vector_ctrl_o.vmvr                = (op == VMVR);
@@ -466,6 +468,7 @@ module vectorDecode
         vector_ctrl_o.gather_vector       = gather_vector;
         vector_ctrl_o.gather_ei16         = (op == VRGATHEREI16);
         vector_ctrl_o.gather_scalar       = (op == VRGATHER && opCat != OPIVV);
+        vector_ctrl_o.compress            = (op == VCOMPRESS);
         vector_ctrl_o.shift               = (op inside {VSRL, VSLL, VSRA, VNSRL, VNSRA});
 
         /* The adder computes a - b as a + ~b + 1. The magnitude compares and */

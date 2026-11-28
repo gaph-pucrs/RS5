@@ -51,6 +51,7 @@ void TEST_CASE1(void) {
   EXPECT_ILLEGAL(38, 0x3225c0d7); // vrgather.vx v1, v2, a1 (VGatherEnable)
   EXPECT_ILLEGAL(39, 0x3221b0d7); // vrgather.vi v1, v2, 3 (VGatherEnable)
   EXPECT_ILLEGAL(40, 0x3a2180d7); // vrgatherei16.vv v1, v2, v3 (VGatherEnable)
+  EXPECT_ILLEGAL(41, 0x5e21a0d7); // vcompress.vm v1, v2, v3 (VGatherEnable)
 }
 
 int main(void) {

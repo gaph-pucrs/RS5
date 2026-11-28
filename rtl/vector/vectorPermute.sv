@@ -24,10 +24,12 @@ module vectorPermute
 
     /* The instruction in execute */
     input  logic                        enable_i,
-    /* vrgather.vv or vrgatherei16.vv; vrgatherei16.vv; vrgather.vx or .vi */
+    /* vrgather.vv or vrgatherei16.vv; vrgatherei16.vv; vrgather.vx or .vi; */
+    /* vcompress.vm                                                          */
     input  logic                        gather_vector_i,
     input  logic                        gather_ei16_i,
     input  logic                        gather_scalar_i,
+    input  logic                        compress_i,
     input  opCat_e                      opCat,
     input  logic [4:0]                  rd,
     input  logic [4:0]                  rs1,
@@ -44,8 +46,8 @@ module vectorPermute
     input  logic                        unit_idle_i,
     input  logic                        unit_free_i,
 
-    /* Held until the gather is done; vrgather.vx and .vi then run in */
-    /* V_EXEC as vmv.v.x with element_replicated_o                     */
+    /* Held until the gather or vcompress is done; vrgather.vx and .vi */
+    /* then run in V_EXEC as vmv.v.x with element_replicated_o          */
     output logic                        hold_o,
     output logic [VLEN-1:0]             element_replicated_o,
 
@@ -113,9 +115,11 @@ module vectorPermute
 
     /* P_GATHER runs the three stages over the elements: the index is read  */
     /* (stage 0), the source element is read (stage 1) and written to vd or */
-    /* kept for vrgather.vx and .vi (stage 2). P_DONE releases the hold:     */
-    /* vrgather.vv waits there for the end of a bus stall, and vrgather.vx   */
-    /* and .vi until they start V_EXEC                                       */
+    /* kept for vrgather.vx and .vi (stage 2). vcompress is a gather of     */
+    /* element i, active when bit i of vs1 is set, to element j of vd, the  */
+    /* count of the set bits before it. P_DONE releases the hold: the       */
+    /* instructions that write vd here wait there for the end of a bus      */
+    /* stall, and vrgather.vx and .vi until they start V_EXEC                */
     typedef enum logic [1:0] {
         P_IDLE, P_GATHER, P_DONE
     } permute_states_e;
@@ -123,13 +127,15 @@ module vectorPermute
     permute_states_e state, next_state;
 
     logic                 gather;
+    logic                 writes_vd;
     logic                 start;
     logic [ELEM_BITS-1:0] elements;
     logic [ELEM_BITS-1:0] stage0_elem;
     logic                 stage0_fire;
     logic                 stage1_valid, stage2_valid;
 
-    assign gather   = enable_i && (gather_vector_i || gather_scalar_i);
+    assign writes_vd = gather_vector_i || compress_i;
+    assign gather    = enable_i && (writes_vd || gather_scalar_i);
     assign start    = state == P_IDLE && gather && unit_idle_i && unit_free_i;
     /* vrgather.vx and .vi fetch one element */
     assign elements = gather_scalar_i ? 1 : vl;
@@ -154,7 +160,7 @@ module vectorPermute
             P_DONE:
                 if (enable_i && gather_scalar_i && unit_idle_i)
                     next_state = P_DONE;
-                else if (enable_i && gather_vector_i && stall)
+                else if (enable_i && writes_vd && stall)
                     next_state = P_DONE;
                 else
                     next_state = P_IDLE;
@@ -195,15 +201,35 @@ module vectorPermute
     /* vrgatherei16 has 16-bit indices */
     assign index_ew    = gather_ei16_i ? EW16 : vsew;
     assign index_bytes = stage0_elem << index_ew;
-    assign vs1_addr_o  = rs1 + index_bytes[BYTE_BITS+:5];
+    /* The mask of vcompress is the single register vs1 */
+    always_comb begin
+        if (compress_i)
+            vs1_addr_o = rs1;
+        else
+            vs1_addr_o = rs1 + index_bytes[BYTE_BITS+:5];
+    end
 
     always_comb begin
-        if (gather_vector_i)
+        if (compress_i)
+            index = stage0_elem;
+        else if (gather_vector_i)
             index = element_at(vs1_data_i, index_bytes[BYTE_BITS-1:0], index_ew);
         else if (opCat == OPIVI)
             index = {27'b0, rs1};
         else
             index = op1_scalar_i;
+    end
+
+    /* The destination element of vcompress */
+    logic [ELEM_BITS-1:0] compress_count;
+
+    always_ff @(posedge clk or negedge reset_n) begin
+        if (!reset_n)
+            compress_count <= '0;
+        else if (state != P_GATHER)
+            compress_count <= '0;
+        else if (stage0_fire && compress_i && vs1_data_i[stage0_elem])
+            compress_count <= compress_count + 1'b1;
     end
 
     logic [31:0]          stage1_index;
@@ -220,8 +246,14 @@ module vectorPermute
         else begin
             stage1_valid  <= stage0_fire;
             stage1_index  <= index;
-            stage1_elem   <= stage0_elem;
-            stage1_active <= vm || v0_mask[stage0_elem];
+            if (compress_i) begin
+                stage1_elem   <= compress_count;
+                stage1_active <= vs1_data_i[stage0_elem];
+            end
+            else begin
+                stage1_elem   <= stage0_elem;
+                stage1_active <= vm || v0_mask[stage0_elem];
+            end
         end
     end
 
@@ -280,7 +312,7 @@ module vectorPermute
 
     always_comb begin
         for (int b = 0; b < VLENB; b++)
-            write_enable_o[b] = stage2_valid && stage2_active && gather_vector_i
+            write_enable_o[b] = stage2_valid && stage2_active && writes_vd
                              && ((b >> vsew) == (dest_bytes[BYTE_BITS-1:0] >> vsew));
     end
 
