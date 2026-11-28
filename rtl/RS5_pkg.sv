@@ -378,13 +378,19 @@ package RS5_pkg;
         logic        compress;             // vcompress.vm
         // The immediate is unsigned (shifts)
         logic        shift;
-        // Fixed point: the lanes round and saturate the adder output after
-        // their result register, in the cycle of the write
-        logic        fixed_point;          // vsadd*, vssub*, vaadd*, vasub*
-        logic        fixed_signed;         // vsadd, vssub, vaadd, vasub
+        // Fixed point: the lanes round and saturate the adder or shifter
+        // output after their result register, in the cycle of the write
+        logic        fixed_point;          // vsadd*, vssub*, vaadd*, vasub*, vssr*, vnclip*
+        logic        fixed_signed;         // vsadd, vssub, vaadd, vasub, vssra, vnclip
+        // vsadd*, vssub*: the sum saturates on overflow
+        logic        fixed_saturate;
         // vaadd*, vasub*: the sum at SEW + 1 bits shifted right by one and
-        // rounded by vxrm; the others saturate
+        // rounded by vxrm
         logic        fixed_average;
+        // vssrl, vssra, vnclipu, vnclip: the shifter output rounded by vxrm
+        // from the bits shifted out; vnclipu and vnclip (narrowing) clip
+        // the 2*SEW result to SEW
+        logic        fixed_shift;
         // Datapath
         // The adder subtracts: the second addend is inverted and the
         // carry-in of each element is set (a + ~b + 1 = a - b)

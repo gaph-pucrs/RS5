@@ -366,6 +366,16 @@ void TEST_CASE2(void) {
   EXPECT_LEGAL(306, 0x86220057); // vsadd.vv v0, v2, v4
   EXPECT_ILLEGAL(307, 0x24222057); // vaadd.vv v0, v2, v4, v0.t (masked, vd = v0)
   EXPECT_LEGAL(308, 0x8e640257); // vssub.vv v4, v6, v8
+  EXPECT_LEGAL(309, 0xba830257); // vnclipu.wv v4, v8, v6
+  EXPECT_LEGAL(310, 0xbe80b457); // vnclip.wi v8, v8, 1 (vd = lowest-numbered part of vs2)
+  EXPECT_ILLEGAL(311, 0xbe80b557); // vnclip.wi v10, v8, 1 (vd over the highest-numbered part of vs2)
+  EXPECT_ILLEGAL(312, 0xba65c257); // vnclipu.wx v4, v6, a1 (vs2 not aligned to 2*LMUL)
+  EXPECT_ILLEGAL(313, 0xbc830057); // vnclip.wv v0, v8, v6, v0.t (vd = v0)
+  EXPECT_LEGAL(314, 0xaa61b257); // vssrl.vi v4, v6, 3
+  EXPECT_ILLEGAL(315, 0xae530257); // vssra.vv v4, v5, v6 (vs2 not aligned to LMUL)
+  VSET(16, e32, m1);
+  EXPECT_ILLEGAL(316, 0xbe80b257); // vnclip.wi v4, v8, 1 (narrowing with SEW = 32)
+  EXPECT_LEGAL(317, 0xae8fb257); // vssra.vi v4, v8, 31
 }
 
 int main(void) {

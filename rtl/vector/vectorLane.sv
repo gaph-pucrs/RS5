@@ -704,6 +704,32 @@ module vectorLane
             return last;
         endfunction
 
+        /* The rounding increment of x >> d, from the bits shifted out */
+        function automatic logic shift_increment(logic [1:0] vxrm, logic [31:0] x, logic [4:0] d);
+            logic increment;
+            if (d == '0)
+                increment = 1'b0;
+            else
+                increment = round_increment(vxrm, x[d], x[d-1], (x & ((32'd1 << (d-1)) - 1)) != '0);
+            return increment;
+        endfunction
+
+        /* vssrl, vssra, vnclipu and vnclip, each element by its shift amount */
+        logic [3:0] increment_shift;
+
+        always_comb begin
+            unique case (vsew)
+                EW8:
+                    for (int i = 0; i < 4; i++)
+                        increment_shift[i] = shift_increment(vxrm_i, {24'b0, first_operand[(8*i)+:8]}, {2'b0, second_op_8b[i][2:0]});
+                EW16:
+                    for (int i = 0; i < 2; i++)
+                        increment_shift[(2*i)+:2] = {2{shift_increment(vxrm_i, {16'b0, first_operand[(16*i)+:16]}, {1'b0, second_op_16b[i][3:0]})}};
+                default:
+                    increment_shift = {4{shift_increment(vxrm_i, first_operand, second_operand[4:0])}};
+            endcase
+        end
+
         /* top = ext(summand_1) + ext(summand_2) + carry-out at bit SEW: the */
         /* operands are sign-extended by the signed instructions; the       */
         /* inverted subtraend of an unsigned subtraction extends with 1     */
@@ -721,15 +747,19 @@ module vectorLane
                     ext_2 = summand_2[8*last+7];
                 else
                     ext_2 = vctrl_i.is_sub;
-                top[b]       = ext_1 ^ ext_2 ^ result_add_bytes[last][8];
+                top[b] = ext_1 ^ ext_2 ^ result_add_bytes[last][8];
                 /* vaadd*, vasub*: d = 1, v[d] and v[d-1] are sum bits 1 and 0 */
-                increment[b] = vctrl_i.fixed_average
-                            && round_increment(vxrm_i, result_add[8*first+1], result_add[8*first], 1'b0);
+                if (vctrl_i.fixed_average)
+                    increment[b] = round_increment(vxrm_i, result_add[8*first+1], result_add[8*first], 1'b0);
+                else if (vctrl_i.fixed_shift)
+                    increment[b] = increment_shift[b];
+                else
+                    increment[b] = 1'b0;
             end
         end
 
         logic [LLEN/8-1:0] top_r, increment_r;
-        logic              fixed_r, average_r, signed_r, sub_r;
+        logic              fixed_r, saturate_r, average_r, clip_r, signed_r, sub_r;
         vew_e              vsew_r;
 
         always_ff @(posedge clk or negedge reset_n) begin
@@ -737,7 +767,9 @@ module vectorLane
                 top_r       <= '0;
                 increment_r <= '0;
                 fixed_r     <= 1'b0;
+                saturate_r  <= 1'b0;
                 average_r   <= 1'b0;
+                clip_r      <= 1'b0;
                 signed_r    <= 1'b0;
                 sub_r       <= 1'b0;
                 vsew_r      <= EW8;
@@ -746,21 +778,18 @@ module vectorLane
                 top_r      [(4*cycle)+:4] <= top;
                 increment_r[(4*cycle)+:4] <= increment;
                 fixed_r     <= vctrl_i.fixed_point;
+                saturate_r  <= vctrl_i.fixed_saturate;
                 average_r   <= vctrl_i.fixed_average;
+                clip_r      <= vctrl_i.fixed_shift && vctrl_i.narrowing;
                 signed_r    <= vctrl_i.fixed_signed;
                 sub_r       <= vctrl_i.is_sub;
                 vsew_r      <= vsew;
             end
         end
 
-        /* vaadd* and vasub* shift {top, sum} right by one and add the     */
-        /* increment; the saturating instructions saturate when the sum   */
-        /* overflows: unsigned, when top is set (carry-out of an addition, */
-        /* borrow of a subtraction), to all ones (addition) or zero        */
-        /* (subtraction); signed, when top differs from the sign of the    */
-        /* sum, to the largest positive (top clear) or negative value      */
-        logic [LLEN-1:0]   result_fixed;
-        logic [LLEN/8-1:0] saturated;
+        /* vaadd* and vasub* shift {top, sum} right by one; they and the  */
+        /* shifts add the increment                                       */
+        logic [LLEN-1:0] rounded;
 
         always_comb begin
             logic carry;
@@ -769,9 +798,7 @@ module vectorLane
                 int unsigned last;
                 int unsigned first;
                 logic [7:0]  pre;
-                logic [8:0]  rounded;
-                logic [7:0]  saturation;
-                logic        overflow;
+                logic [8:0]  sum;
                 last  = element_last(b, vsew_r);
                 first = element_first(b, vsew_r);
 
@@ -783,18 +810,89 @@ module vectorLane
                     pre = {result_r[8*(b+1)], result_r[(8*b+1)+:7]};
 
                 if (b == first)
-                    rounded = {1'b0, pre} + increment_r[b];
+                    sum = {1'b0, pre} + increment_r[b];
                 else
-                    rounded = {1'b0, pre} + carry;
-                carry = rounded[8];
+                    sum = {1'b0, pre} + carry;
+                carry = sum[8];
+                rounded[(8*b)+:8] = sum[7:0];
+            end
+        end
 
-                if (signed_r)
-                    overflow = top_r[b] != result_r[8*last+7];
+        /* vnclipu and vnclip compute at 2*SEW: the rounded element is out */
+        /* of range of SEW when its upper half is not zero (unsigned) or   */
+        /* not the extension of the sign of its lower half (signed)        */
+        logic [LLEN/8-1:0] clip_overflow, clip_negative;
+
+        always_comb begin
+            clip_overflow = '0;
+            clip_negative = '0;
+            for (int s = 0; s < LLEN/32; s++) begin
+                unique case (vsew_r)
+                    EW16:
+                        for (int e = 0; e < 2; e++) begin
+                            logic       lower_sign;
+                            logic [7:0] upper;
+                            lower_sign = rounded[32*s+16*e+7];
+                            upper      = rounded[(32*s+16*e+8)+:8];
+                            if (signed_r)
+                                clip_overflow[(4*s+2*e)+:2] = {2{upper != {8{lower_sign}}}};
+                            else
+                                clip_overflow[(4*s+2*e)+:2] = {2{upper != '0}};
+                            clip_negative[(4*s+2*e)+:2] = {2{upper[7]}};
+                        end
+                    EW32: begin
+                        logic        lower_sign;
+                        logic [15:0] upper;
+                        lower_sign = rounded[32*s+15];
+                        upper      = rounded[(32*s+16)+:16];
+                        if (signed_r)
+                            clip_overflow[(4*s)+:4] = {4{upper != {16{lower_sign}}}};
+                        else
+                            clip_overflow[(4*s)+:4] = {4{upper != '0}};
+                        clip_negative[(4*s)+:4] = {4{upper[15]}};
+                    end
+                    default: ;
+                endcase
+            end
+        end
+
+        /* The saturating instructions saturate when the sum overflows:    */
+        /* unsigned, when top is set (carry-out of an addition, borrow of  */
+        /* a subtraction), to all ones (addition) or zero (subtraction);   */
+        /* signed, when top differs from the sign of the sum, to the       */
+        /* largest positive (top clear) or negative value. The clips       */
+        /* saturate the lower half to the largest value of SEW of its sign */
+        logic [LLEN-1:0]   result_fixed;
+        logic [LLEN/8-1:0] saturated;
+
+        always_comb begin
+            for (int unsigned b = 0; b < LLEN/8; b++) begin
+                int unsigned last;
+                logic [7:0]  saturation;
+                logic        lower_msb;
+                last = element_last(b, vsew_r);
+                /* The most significant byte of the lower half of a clip */
+                if (vsew_r == EW32)
+                    lower_msb = (b % 4) == 1;
                 else
-                    overflow = top_r[b];
-                saturated[b] = fixed_r && !average_r && overflow;
+                    lower_msb = (b % 2) == 0;
 
-                if (!signed_r)
+                if (saturate_r && signed_r)
+                    saturated[b] = top_r[b] != result_r[8*last+7];
+                else if (saturate_r)
+                    saturated[b] = top_r[b];
+                else if (clip_r)
+                    saturated[b] = clip_overflow[b];
+                else
+                    saturated[b] = 1'b0;
+
+                if (clip_r && !signed_r)
+                    saturation = '1;
+                else if (clip_r && lower_msb)
+                    saturation = {clip_negative[b], {7{!clip_negative[b]}}};
+                else if (clip_r)
+                    saturation = {8{!clip_negative[b]}};
+                else if (!signed_r)
                     saturation = {8{!sub_r}};
                 else if (b == last)
                     saturation = {top_r[b], {7{!top_r[b]}}};
@@ -804,7 +902,7 @@ module vectorLane
                 if (saturated[b])
                     result_fixed[(8*b)+:8] = saturation;
                 else
-                    result_fixed[(8*b)+:8] = rounded[7:0];
+                    result_fixed[(8*b)+:8] = rounded[(8*b)+:8];
             end
         end
 

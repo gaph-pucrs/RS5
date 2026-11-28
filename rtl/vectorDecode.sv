@@ -99,7 +99,8 @@ module vectorDecode
             VSLIDE1UP, VSLIDE1DOWN:                 return VSlideEnable;
             VRGATHER, VRGATHEREI16, VCOMPRESS:      return VGatherEnable;
             VSADDU, VSADD, VSSUBU, VSSUB,
-            VAADDU, VAADD, VASUBU, VASUB:           return VFixedPointEnable;
+            VAADDU, VAADD, VASUBU, VASUB,
+            VSSRL, VSSRA, VNCLIPU, VNCLIP:          return VFixedPointEnable;
             default:                                return 1'b1;
         endcase
     endfunction
@@ -200,9 +201,14 @@ module vectorDecode
             6'b100111:     opi = '{vmvr_legal ? VMVR : VNOP, F_I};
             6'b101000:     opi = '{VSRL,   F_VXI};
             6'b101001:     opi = '{VSRA,   F_VXI};
+            6'b101010:     opi = '{VSSRL,  F_VXI};
+            6'b101011:     opi = '{VSSRA,  F_VXI};
             /* Narrowing shifts: .wv, .wx and .wi */
             6'b101100:     opi = '{VNSRL,  F_VXI};
             6'b101101:     opi = '{VNSRA,  F_VXI};
+            /* Narrowing clips: .wv, .wx and .wi */
+            6'b101110:     opi = '{VNCLIPU, F_VXI};
+            6'b101111:     opi = '{VNCLIP,  F_VXI};
             /* The widening sum reductions only exist as .vs (OPIVV) */
             6'b110000:     opi = '{VWREDSUMU, F_V};
             6'b110001:     opi = '{VWREDSUM,  F_V};
@@ -464,7 +470,7 @@ module vectorDecode
                                          || (op inside {VWADDU, VWADD, VWSUBU, VWSUB, VWADDU_W, VWADD_W, VWSUBU_W, VWSUB_W});
         vector_ctrl_o.reduction           = is_reduction(op);
         vector_ctrl_o.widening_reduction  = (op inside {VWREDSUMU, VWREDSUM});
-        vector_ctrl_o.narrowing           = (op inside {VNSRL, VNSRA});
+        vector_ctrl_o.narrowing           = (op inside {VNSRL, VNSRA, VNCLIPU, VNCLIP});
         vector_ctrl_o.integer_extension   = (op inside {VZEXT, VSEXT});
         vector_ctrl_o.mask_result         = is_mask_result(op);
         vector_ctrl_o.mask_logical        = is_mask_logical(op);
@@ -480,10 +486,13 @@ module vectorDecode
         vector_ctrl_o.gather_ei16         = (op == VRGATHEREI16);
         vector_ctrl_o.gather_scalar       = (op == VRGATHER && opCat != OPIVV);
         vector_ctrl_o.compress            = (op == VCOMPRESS);
-        vector_ctrl_o.shift               = (op inside {VSRL, VSLL, VSRA, VNSRL, VNSRA});
-        vector_ctrl_o.fixed_point         = (op inside {VSADDU, VSADD, VSSUBU, VSSUB, VAADDU, VAADD, VASUBU, VASUB});
-        vector_ctrl_o.fixed_signed        = (op inside {VSADD, VSSUB, VAADD, VASUB});
+        vector_ctrl_o.shift               = (op inside {VSRL, VSLL, VSRA, VNSRL, VNSRA, VSSRL, VSSRA, VNCLIPU, VNCLIP});
+        vector_ctrl_o.fixed_point         = (op inside {VSADDU, VSADD, VSSUBU, VSSUB, VAADDU, VAADD, VASUBU, VASUB,
+                                                        VSSRL, VSSRA, VNCLIPU, VNCLIP});
+        vector_ctrl_o.fixed_signed        = (op inside {VSADD, VSSUB, VAADD, VASUB, VSSRA, VNCLIP});
+        vector_ctrl_o.fixed_saturate      = (op inside {VSADDU, VSADD, VSSUBU, VSSUB});
         vector_ctrl_o.fixed_average       = (op inside {VAADDU, VAADD, VASUBU, VASUB});
+        vector_ctrl_o.fixed_shift         = (op inside {VSSRL, VSSRA, VNCLIPU, VNCLIP});
 
         /* The adder computes a - b as a + ~b + 1. The magnitude compares and */
         /* min/max subtract too, and the lanes take a >= b from the carry-out */
@@ -555,8 +564,8 @@ module vectorDecode
             VOR, VMOR, VMNOR, VMORN:      vector_ctrl_o.lane_res = LANE_RES_OR;
             VXOR, VMXOR, VMXNOR:          vector_ctrl_o.lane_res = LANE_RES_XOR;
             VSLL:                         vector_ctrl_o.lane_res = LANE_RES_SLL;
-            VSRL, VNSRL:                  vector_ctrl_o.lane_res = LANE_RES_SRL;
-            VSRA, VNSRA:                  vector_ctrl_o.lane_res = LANE_RES_SRA;
+            VSRL, VNSRL, VSSRL, VNCLIPU:  vector_ctrl_o.lane_res = LANE_RES_SRL;
+            VSRA, VNSRA, VSSRA, VNCLIP:   vector_ctrl_o.lane_res = LANE_RES_SRA;
             VMIN:                         vector_ctrl_o.lane_res = LANE_RES_MIN;
             VMINU:                        vector_ctrl_o.lane_res = LANE_RES_MINU;
             VMAX:                         vector_ctrl_o.lane_res = LANE_RES_MAX;

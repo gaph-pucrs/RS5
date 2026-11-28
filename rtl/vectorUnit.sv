@@ -1354,9 +1354,6 @@ module vectorUnit
         .result_scalar_o       (result_scalar_alu)
     );
 
-    /* vxsat is set by the write of an active body element that saturated */
-    assign vxsat_set_o = |(result_alu_sat & write_enable);
-
 //////////////////////////////////////////////////////////////////////////////
 // Result Demux
 //////////////////////////////////////////////////////////////////////////////
@@ -1431,6 +1428,30 @@ module vectorUnit
                 result_narrow[(16*i)+:16] = result_alu[(32*i)+:16];
         end
     end
+
+    /* vxsat is set by the write of an active body element that saturated; */
+    /* the clips are packed as their result                               */
+    logic [(VLENB/2)-1:0] sat_narrow;
+    logic [VLENB-1:0]     result_sat;
+
+    always_comb begin
+        sat_narrow = '0;
+        if (vsew_effective_r == EW16) begin
+            for (int i = 0; i < VLENB/2; i++)
+                sat_narrow[i] = result_alu_sat[2*i];
+        end
+        else begin
+            for (int i = 0; i < VLENB/4; i++)
+                sat_narrow[(2*i)+:2] = result_alu_sat[(4*i)+:2];
+        end
+
+        if (narrowing_instruction_r)
+            result_sat = {sat_narrow, sat_narrow};
+        else
+            result_sat = result_alu_sat;
+    end
+
+    assign vxsat_set_o = |(result_sat & write_enable);
 
     always_comb begin
         if (op_vload_r)

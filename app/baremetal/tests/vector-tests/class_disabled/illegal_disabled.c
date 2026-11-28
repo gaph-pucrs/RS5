@@ -61,6 +61,10 @@ void TEST_CASE1(void) {
   EXPECT_ILLEGAL(48, 0x2625e0d7); // vaadd.vx v1, v2, a1 (VFixedPointEnable)
   EXPECT_ILLEGAL(49, 0x2a21a0d7); // vasubu.vv v1, v2, v3 (VFixedPointEnable)
   EXPECT_ILLEGAL(50, 0x2e25e0d7); // vasub.vx v1, v2, a1 (VFixedPointEnable)
+  EXPECT_ILLEGAL(51, 0xaa2180d7); // vssrl.vv v1, v2, v3 (VFixedPointEnable)
+  EXPECT_ILLEGAL(52, 0xae25c0d7); // vssra.vx v1, v2, a1 (VFixedPointEnable)
+  EXPECT_ILLEGAL(53, 0xba21b0d7); // vnclipu.wi v1, v2, 3 (VFixedPointEnable)
+  EXPECT_ILLEGAL(54, 0xbe25c0d7); // vnclip.wx v1, v2, a1 (VFixedPointEnable)
 }
 
 int main(void) {

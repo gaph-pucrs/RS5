@@ -590,15 +590,19 @@ static inline uint32_t vgroup_reference(vgroup_op_t op, unsigned sew, unsigned l
 // rounding mode vxrm (0 rnu, 1 rne, 2 rdn, 3 rod), and the vxsat read by
 // VFIX_RUN against the saturation of the active body elements. With
 // scalar_form, the second operand is scalar (x[rs1], or the immediate
-// sign-extended) truncated to SEW instead of the vs1 element.
+// sign-extended) truncated to SEW instead of the vs1 element. The narrowing
+// vnclipu and vnclip read vs2 at 2*SEW, filled by VFIX_PREP_WIDE at 2*LMUL.
 typedef enum { FIX_SADDU, FIX_SADD, FIX_SSUBU, FIX_SSUB,
-               FIX_AADDU, FIX_AADD, FIX_ASUBU, FIX_ASUB } vfix_op_t;
+               FIX_AADDU, FIX_AADD, FIX_ASUBU, FIX_ASUB,
+               FIX_SSRL, FIX_SSRA, FIX_NCLIPU, FIX_NCLIP } vfix_op_t;
 
 static uint8_t vfix_src1[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
 
 static inline uint32_t vfix_mask(unsigned sew) {
   return (sew == 32) ? 0xffffffffu : ((1u << sew) - 1);
 }
+
+static inline int vfix_narrowing(vfix_op_t op) { return op == FIX_NCLIPU || op == FIX_NCLIP; }
 
 // v >> d rounded by vxrm, as roundoff in the spec; v shifts arithmetically
 static inline int64_t vfix_roundoff(int64_t v, unsigned d, unsigned vxrm) {
@@ -617,14 +621,18 @@ static inline int64_t vfix_roundoff(int64_t v, unsigned d, unsigned vxrm) {
   return (v >> d) + r;
 }
 
-// Element of vd from the vs2 element a and the second operand b, both SEW
-// bits zero-extended; *sat is set when the result saturates
+// Element of vd from the vs2 element a (2*SEW bits for vnclipu and vnclip)
+// and the second operand b, both zero-extended; *sat is set when the result
+// saturates. The shifts take the shift amount from the low log2(SEW) bits
+// of b, log2(2*SEW) for vnclipu and vnclip.
 static inline uint32_t vfix_reference(vfix_op_t op, unsigned sew, uint32_t a, uint32_t b,
                                       unsigned vxrm, int *sat) {
+  unsigned asew = vfix_narrowing(op) ? 2 * sew : sew;
   int64_t smax = (1ll << (sew - 1)) - 1;
   int64_t smin = -(1ll << (sew - 1));
-  int64_t sa = chk_signed(a, sew);
+  int64_t sa = chk_signed(a, asew);
   int64_t sb = chk_signed(b, sew);
+  unsigned shamt = b & (asew - 1);
   int64_t v;
   *sat = 0;
   switch (op) {
@@ -642,9 +650,16 @@ static inline uint32_t vfix_reference(vfix_op_t op, unsigned sew, uint32_t a, ui
     case FIX_AADDU: v = vfix_roundoff((int64_t)a + b, 1, vxrm); break;
     case FIX_AADD:  v = vfix_roundoff(sa + sb, 1, vxrm); break;
     case FIX_ASUBU: v = vfix_roundoff((int64_t)a - b, 1, vxrm); break;
-    default:        v = vfix_roundoff(sa - sb, 1, vxrm); break;
+    case FIX_ASUB:  v = vfix_roundoff(sa - sb, 1, vxrm); break;
+    case FIX_SSRL:  v = vfix_roundoff(a, shamt, vxrm); break;
+    case FIX_SSRA:  v = vfix_roundoff(sa, shamt, vxrm); break;
+    case FIX_NCLIPU:
+      v = vfix_roundoff(a, shamt, vxrm);
+      if (v > (int64_t)vfix_mask(sew)) { *sat = 1; v = vfix_mask(sew); }
+      break;
+    default:        v = vfix_roundoff(sa, shamt, vxrm); break;
   }
-  if (op == FIX_SADD || op == FIX_SSUB) {
+  if (op == FIX_SADD || op == FIX_SSUB || op == FIX_NCLIP) {
     if (v > smax) { *sat = 1; v = smax; }
     if (v < smin) { *sat = 1; v = smin; }
   }
@@ -660,6 +675,15 @@ static inline uint32_t vfix_reference(vfix_op_t op, unsigned sew, uint32_t a, ui
     asm volatile("vl1re8.v " #vs1 ", (%0)" ::"r"(vfix_src1) : "memory");              \
     asm volatile("vsetvli t0, %0, e8, " #lmul ", ta, ma" ::"r"(-1) : "t0");           \
     asm volatile("vle8.v " #vs1 ", (%0)" ::"r"(vfix_src1) : "memory");                \
+  } while (0)
+
+// vnclipu and vnclip: vs2 at 2*SEW, of EMUL wlmul = 2*LMUL
+#define VFIX_PREP_WIDE(lmul, wlmul, vd, vs2, vs1)                                     \
+  do {                                                                                \
+    VFIX_PREP(lmul, vd, vs2, vs1);                                                    \
+    asm volatile("vsetvli t0, %0, e8, " #wlmul ", ta, ma" ::"r"(-1) : "t0");          \
+    asm volatile("vle8.v " #vs2 ", (%0)" ::"r"(vgroup_src_pattern) : "memory");       \
+    asm volatile("vse8.v " #vs2 ", (%0)" ::"r"(vgroup_src) : "memory");               \
   } while (0)
 
 #define VFIX_RUN(got_vxsat, insn, ...)                                                \
@@ -681,7 +705,8 @@ static inline uint32_t vfix_reference(vfix_op_t op, unsigned sew, uint32_t a, ui
         uint32_t b = chk_elem(vfix_src1, i, sew);                                     \
         if (scalar_form)                                                              \
           b = (uint32_t)(scalar) & vfix_mask(sew);                                    \
-        exp = vfix_reference(op, sew, chk_elem(vgroup_src, i, sew), b, vxrm, &sat);   \
+        uint32_t a = chk_elem(vgroup_src, i, vfix_narrowing(op) ? 2 * (sew) : (sew));  \
+        exp = vfix_reference(op, sew, a, b, vxrm, &sat);                              \
         vfix_sat |= sat;                                                              \
       }                                                                               \
       if (chk_elem(chk_got, i, sew) != exp) {                                         \
