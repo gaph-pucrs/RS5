@@ -34,7 +34,8 @@ module vectorDecode
     parameter bit           VMaskBitsEnable  = 1'b1,
     parameter bit           VSlideEnable     = 1'b1,
     parameter bit           VGatherEnable    = 1'b1,
-    parameter bit           VFixedPointEnable = 1'b1
+    parameter bit           VFixedPointEnable = 1'b1,
+    parameter bit           VIndexedMemEnable = 1'b1
 )
 (
     /* The opcode (bits 6:0) is decoded by the decode stage, into instruction_operation_i */
@@ -420,7 +421,7 @@ module vectorDecode
                     end
                 /* Indexed, unordered (01) and ordered (11) */
                 default:
-                    if (nf == '0) begin
+                    if (nf == '0 && VIndexedMemEnable) begin
                         decode_vector_load  = VLXE;
                         decode_vector_store = VSXE;
                     end

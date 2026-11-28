@@ -407,6 +407,24 @@ void TEST_CASE2(void) {
   SKIP_ON_SAIL(EXPECT_ILLEGAL(337, 0x02056407)); // vle32.v v8, (a0) (EMUL = 16)
   EXPECT_LEGAL(338, 0x02050207); // vle8.v v4, (a0) (EMUL = 4)
   EXPECT_ILLEGAL(339, 0x02050107); // vle8.v v2, (a0) (vd not aligned to EMUL = 4)
+
+  // Indexed with an index EEW != SEW: the offsets have EMUL = (EEW/SEW)*LMUL,
+  // at most 8 and aligned. A load writes over its offsets only as a narrower
+  // vd at their lowest-numbered part or a wider vd with them at its
+  // highest-numbered part and an offset EMUL of at least 1; the data and the
+  // offsets of a store cannot overlap with different EEWs
+  VSET(16, e8, m1);
+  EXPECT_ILLEGAL(340, 0x06256087); // vluxei32.v v1, (a0), v2 (offsets not aligned to EMUL = 4)
+  EXPECT_ILLEGAL(341, 0x06255187); // vluxei16.v v3, (a0), v2 (vd over the highest part of the offsets)
+  EXPECT_ILLEGAL(342, 0x06355087); // vluxei16.v v1, (a0), v3 (offsets not aligned to EMUL = 2)
+  VSET(16, e8, m4);
+  EXPECT_ILLEGAL(343, 0x07056407); // vluxei32.v v8, (a0), v16 (offsets EMUL = 16)
+  VSET(16, e16, m2);
+  EXPECT_ILLEGAL(344, 0x06250107); // vluxei8.v v2, (a0), v2 (offsets at the lowest part of vd)
+  VSET(16, e32, m1);
+  EXPECT_ILLEGAL(345, 0x06150087); // vluxei8.v v1, (a0), v1 (offsets EMUL = 1/4 under vd)
+  VSET(16, e16, m1);
+  EXPECT_ILLEGAL(346, 0x061500a7); // vsuxei8.v v1, (a0), v1 (data and offsets with different EEWs)
 }
 
 int main(void) {

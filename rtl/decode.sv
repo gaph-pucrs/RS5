@@ -50,7 +50,8 @@ module decode
     parameter bit           VMaskBitsEnable  = 1'b1,
     parameter bit           VSlideEnable     = 1'b1,
     parameter bit           VGatherEnable    = 1'b1,
-    parameter bit           VFixedPointEnable = 1'b1
+    parameter bit           VFixedPointEnable = 1'b1,
+    parameter bit           VIndexedMemEnable = 1'b1
 )
 (
     input   logic           clk,
@@ -372,7 +373,8 @@ module decode
             .VMaskBitsEnable  (VMaskBitsEnable),
             .VSlideEnable     (VSlideEnable),
             .VGatherEnable    (VGatherEnable),
-            .VFixedPointEnable(VFixedPointEnable)
+            .VFixedPointEnable(VFixedPointEnable),
+            .VIndexedMemEnable(VIndexedMemEnable)
         ) vectorDecode1 (
             .instruction_i           (instruction_i),
             .instruction_operation_i (instruction_operation),

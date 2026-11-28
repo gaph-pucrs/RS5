@@ -67,6 +67,12 @@ void TEST_CASE1(void) {
   EXPECT_ILLEGAL(54, 0xbe25c0d7); // vnclip.wx v1, v2, a1 (VFixedPointEnable)
   EXPECT_ILLEGAL(55, 0x9e2180d7); // vsmul.vv v1, v2, v3 (VFixedPointEnable)
   EXPECT_ILLEGAL(56, 0x9e25c0d7); // vsmul.vx v1, v2, a1 (VFixedPointEnable)
+  VSET(16, e8, m1);
+  EXPECT_ILLEGAL(57, 0x06250087); // vluxei8.v v1, (a0), v2 (VIndexedMemEnable)
+  EXPECT_ILLEGAL(58, 0x0e250087); // vloxei8.v v1, (a0), v2 (VIndexedMemEnable)
+  EXPECT_ILLEGAL(59, 0x062500a7); // vsuxei8.v v1, (a0), v2 (VIndexedMemEnable)
+  EXPECT_ILLEGAL(60, 0x0e2500a7); // vsoxei8.v v1, (a0), v2 (VIndexedMemEnable)
+  EXPECT_LEGAL(61, 0x0a050087); // vlse8.v v1, (a0), x0
 }
 
 int main(void) {

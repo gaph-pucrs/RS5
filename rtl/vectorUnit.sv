@@ -31,6 +31,7 @@ module vectorUnit
     parameter bit           VSlideEnable          = 1'b1,
     parameter bit           VGatherEnable         = 1'b1,
     parameter bit           VFixedPointEnable     = 1'b1,
+    parameter bit           VIndexedMemEnable     = 1'b1,
     parameter bit           VMultiCycleReductions = 1'b0
 )
 (
@@ -150,10 +151,6 @@ module vectorUnit
     /* Mask results computed for the whole register at once, on result_alu, */
     /* instead of element by element on result_alu_mask                     */
     assign mask_full_result       = vctrl_i.mask_logical || vctrl_i.set_first;
-
-    /* Elements done per cycle: one destination register, or one source */
-    /* register for the widening multiply, which writes two per cycle    */
-    assign elements_per_reg = vctrl_i.widening_multiply ? (VLENB >> vsew) : (VLENB >> vsew_effective);
 
     logic vm_effective;
     assign vm_effective = vm || vctrl_i.mask_is_data;
@@ -422,7 +419,7 @@ module vectorUnit
     vlmul_e              mem_emul;
     logic [4:0]          mem_emul_regs;
 
-    assign mem_indexed           = (vctrl_i.mem_mode == INDEXED);
+    assign mem_indexed           = VIndexedMemEnable && (vctrl_i.mem_mode == INDEXED);
     assign mem_data_eew_is_width = (vctrl_i.load || vctrl_i.store) && !mem_indexed;
     assign mem_emul_log2         = $signed({vlmul[2], vlmul}) + $signed({1'b0, vctrl_i.mem_eew}) - $signed({1'b0, vsew});
     assign mem_emul_legal        = (mem_emul_log2 >= -4'sd3) && (mem_emul_log2 <= 4'sd3);
@@ -437,12 +434,36 @@ module vectorUnit
         endcase
     end
 
+    /* Indexed: mem_emul is the EMUL of the offsets. With an index EEW over */
+    /* or under SEW, the passes go over the registers of the wider of the   */
+    /* data and the offsets; the narrower stays on one register for 2 or 4  */
+    /* passes (the ratio of the EEWs, 2^mem_slice_shift), at a slice of it  */
+    logic       mem_index_wider, mem_index_narrower;
+    logic [1:0] mem_slice_shift;
+    logic       mem_emul_ge1;
+
+    assign mem_index_wider    = mem_indexed && (vctrl_i.mem_eew > vsew);
+    assign mem_index_narrower = mem_indexed && (vctrl_i.mem_eew < vsew);
+    assign mem_emul_ge1       = (mem_emul_log2 >= 4'sd0);
+
+    always_comb begin
+        if (mem_index_wider)
+            mem_slice_shift = 2'(vctrl_i.mem_eew - vsew);
+        else if (mem_index_narrower)
+            mem_slice_shift = 2'(vsew - vctrl_i.mem_eew);
+        else
+            mem_slice_shift = '0;
+    end
+
     /* Unit-stride and strided: EMUL from 1/8 to 8 and the data group     */
-    /* aligned to it. Indexed: data aligned to LMUL, offsets checked only */
-    /* for an index EEW = SEW. The other indexed cases and the            */
-    /* destination/index overlap rules are not implemented yet. Whole     */
-    /* register and mask accesses are not checked here. From the control, */
-    /* not enable_i.                                                       */
+    /* aligned to it. Indexed: data aligned to LMUL, offsets with EMUL    */
+    /* from 1/8 to 8 and aligned to it. A load may write over its offsets */
+    /* only as a destination over a source of another EEW: a narrower vd  */
+    /* in the lowest-numbered part of the offsets, a wider vd with the    */
+    /* offsets in its highest-numbered part and an offset EMUL of at      */
+    /* least 1. The data and the offsets of a store are sources, which    */
+    /* cannot overlap with different EEWs. Whole register and mask        */
+    /* accesses are not checked here. From the control, not enable_i.     */
     logic mem_illegal;
     logic mem_eew_is_sew;
     logic mem_checked;
@@ -451,8 +472,26 @@ module vectorUnit
     assign mem_illegal    = mem_checked && (
                                 (!mem_indexed && (!mem_emul_legal || misaligned(rd, mem_emul_regs)))
                             ||  ( mem_indexed && misaligned(rd, {1'b0, lmul_regs}))
-                            ||  ( mem_indexed && mem_eew_is_sew && misaligned(rs2, {1'b0, lmul_regs}))
+                            ||  ( mem_indexed && (!mem_emul_legal || misaligned(rs2, mem_emul_regs)))
+                            ||  ( mem_index_wider && vctrl_i.load && rd != rs2
+                                && groups_overlap(rd, {1'b0, lmul_regs}, rs2, mem_emul_regs))
+                            ||  ( mem_index_narrower && vctrl_i.load
+                                && widening_overlap(rd, {1'b0, lmul_regs}, rs2, mem_emul_regs, mem_emul_ge1))
+                            ||  ( mem_indexed && vctrl_i.store && !mem_eew_is_sew
+                                && groups_overlap(rd, {1'b0, lmul_regs}, rs2, mem_emul_regs))
                             );
+
+    /* Elements done per cycle: one destination register, one source     */
+    /* register for the widening multiply, which writes two per cycle,    */
+    /* or one register of offsets when they are wider than the data       */
+    always_comb begin
+        if (vctrl_i.widening_multiply)
+            elements_per_reg = VLENB >> vsew;
+        else if (mem_index_wider)
+            elements_per_reg = VLENB >> vctrl_i.mem_eew;
+        else
+            elements_per_reg = VLENB >> vsew_effective;
+    end
 
     assign illegal_cfg_o = (vctrl_i.arith_checked && arith_illegal) || mem_illegal;
 
@@ -731,6 +770,10 @@ module vectorUnit
         else if (mem_data_eew_is_width) begin
             vlmul_effective = mem_emul;
         end
+        /* Indexed with wider offsets: one pass per register of offsets */
+        else if (mem_index_wider) begin
+            vlmul_effective = mem_emul;
+        end
         else if (vctrl_i.widening || vctrl_i.widening_reduction || vctrl_i.narrowing) begin
             unique case (vlmul)
                 LMUL_1:
@@ -861,6 +904,9 @@ module vectorUnit
             src2_reg_offset = '0;
         else if (vs2_wide)
             src2_reg_offset = cycle_count;
+        /* Narrower offsets: one register of them for 2 or 4 passes */
+        else if (mem_index_narrower)
+            src2_reg_offset = cycle_count >> mem_slice_shift;
         else
             src2_reg_offset = src_reg_offset;
     end
@@ -880,6 +926,10 @@ module vectorUnit
         // VS1 Address
         if (gather_active) begin
             vs1_addr = gather_vs1_addr;
+        end
+        /* Wider offsets: one register of data for 2 or 4 passes */
+        else if (op_vstore && mem_index_wider) begin
+            vs1_addr = rd + 5'(cycle_count >> mem_slice_shift);
         end
         else if (op_vstore) begin
             vs1_addr = rd_addr;
@@ -946,6 +996,9 @@ module vectorUnit
             /* Narrowing: two source registers per destination register */
             else if (vctrl_i.narrowing)
                 vd_addr <= rd + (cycle_count_vd >> 1);
+            /* Indexed with wider offsets: 2 or 4 passes per destination register */
+            else if (mem_index_wider)
+                vd_addr <= rd + 5'(cycle_count_vd >> mem_slice_shift);
             else
                 vd_addr <= rd + cycle_count_vd;
             vd_addr_r <= vd_addr;
@@ -986,6 +1039,28 @@ module vectorUnit
             end
             else if (whole_reg_instruction || vctrl_i.mask_result) begin
                 write_enable <= '1;
+            end
+            /* Indexed load with wider offsets: the elements of pass       */
+            /* cycle_count_r go to slice cycle_count_r mod 2^mem_slice_shift */
+            /* of the destination register, SEW each, with the mask bits at  */
+            /* the offset EEW                                                */
+            else if (mem_index_wider) begin
+                write_enable <= '0;
+                if (vctrl_i.mem_eew == EW16) begin
+                    for (int i = 0; i < VLENB/2; i++)
+                        write_enable[(cycle_count_r[0] * (VLENB/2)) + i]
+                            <= (vm_effective || mask_sew16[cycle_count_r][i]) && (i < vl_write);
+                end
+                else if (vsew == EW8) begin
+                    for (int i = 0; i < VLENB/4; i++)
+                        write_enable[(cycle_count_r[1:0] * (VLENB/4)) + i]
+                            <= (vm_effective || mask_sew32[cycle_count_r][i]) && (i < vl_write);
+                end
+                else begin
+                    for (int i = 0; i < VLENB/4; i++)
+                        write_enable[(cycle_count_r[0] * (VLENB/2)) + (2*i)+:2]
+                            <= {2{(vm_effective || mask_sew32[cycle_count_r][i]) && (i < vl_write)}};
+                end
             end
             /* Narrowing: the elements of source register cycle_count_r go to */
             /* half cycle_count_r[0] of the destination register, SEW each    */
@@ -1260,15 +1335,17 @@ module vectorUnit
 //////////////////////////////////////////////////////////////////////////////
 
     vectorLSU #(
-        .VLEN      (VLEN     ),
-        .VLENB     (VLENB    ),
-        .BUS_WIDTH (BUS_WIDTH)
+        .VLEN              (VLEN             ),
+        .VLENB             (VLENB            ),
+        .BUS_WIDTH         (BUS_WIDTH        ),
+        .VIndexedMemEnable (VIndexedMemEnable)
     ) vectorLSU1 (
         .clk                    (clk),
         .reset_n                (reset_n),
         .stall                  (stall),
         .addrMode               (vctrl_i.mem_mode),
-        .width                  (vctrl_i.mem_eew),
+        .data_width             (vsew_effective),
+        .index_width            (vctrl_i.mem_eew),
         .base_address_i         (op1_scalar_i),
         .stride_i               (op2_scalar_i),
         .indexed_offsets_i      (first_operand),

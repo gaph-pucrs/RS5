@@ -69,6 +69,7 @@ module testbench
     parameter  bit           VSlideEnable          = 1'b1;
     parameter  bit           VGatherEnable         = 1'b1;
     parameter  bit           VFixedPointEnable     = 1'b1;
+    parameter  bit           VIndexedMemEnable     = 1'b1;
     parameter  bit           VMultiCycleReductions = 1'b0;
 
     parameter  int           BUS_WIDTH       = 32;
@@ -192,6 +193,7 @@ module testbench
         .VSlideEnable          (VSlideEnable         ),
         .VGatherEnable         (VGatherEnable        ),
         .VFixedPointEnable     (VFixedPointEnable    ),
+        .VIndexedMemEnable     (VIndexedMemEnable    ),
         .VMultiCycleReductions (VMultiCycleReductions)
     ) dut (
         .clk                    (clk),

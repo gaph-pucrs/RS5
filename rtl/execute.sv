@@ -53,6 +53,7 @@ module execute
     parameter bit           VSlideEnable          = 1'b1,
     parameter bit           VGatherEnable         = 1'b1,
     parameter bit           VFixedPointEnable     = 1'b1,
+    parameter bit           VIndexedMemEnable     = 1'b1,
     parameter bit           VMultiCycleReductions = 1'b0
 )
 (
@@ -617,6 +618,7 @@ module execute
             .VSlideEnable          (VSlideEnable         ),
             .VGatherEnable         (VGatherEnable        ),
             .VFixedPointEnable     (VFixedPointEnable    ),
+            .VIndexedMemEnable     (VIndexedMemEnable    ),
             .VMultiCycleReductions (VMultiCycleReductions)
         ) vector (
             .clk                    (clk),

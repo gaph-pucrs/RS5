@@ -59,6 +59,7 @@ module RS5
     parameter bit           VSlideEnable          = 1'b1,
     parameter bit           VGatherEnable         = 1'b1,
     parameter bit           VFixedPointEnable     = 1'b1,
+    parameter bit           VIndexedMemEnable     = 1'b1,
     parameter bit           VMultiCycleReductions = 1'b0
 )
 (
@@ -223,7 +224,8 @@ module RS5
         .VMaskBitsEnable  (VMaskBitsEnable ),
         .VSlideEnable     (VSlideEnable    ),
         .VGatherEnable    (VGatherEnable   ),
-        .VFixedPointEnable(VFixedPointEnable)
+        .VFixedPointEnable(VFixedPointEnable),
+        .VIndexedMemEnable(VIndexedMemEnable)
     ) decoder1 (
         .clk                        (clk                          ),
         .reset_n                    (reset_n                      ),
@@ -361,6 +363,7 @@ module RS5
         .VSlideEnable          (VSlideEnable         ),
         .VGatherEnable         (VGatherEnable        ),
         .VFixedPointEnable     (VFixedPointEnable    ),
+        .VIndexedMemEnable     (VIndexedMemEnable    ),
         .VMultiCycleReductions (VMultiCycleReductions)
     ) execute1 (
         .clk                     (clk                          ),
