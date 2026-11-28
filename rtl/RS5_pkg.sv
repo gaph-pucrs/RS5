@@ -259,9 +259,11 @@ package RS5_pkg;
         VSLIDEUP, VSLIDEDOWN,
         // Gather and compress (VGatherEnable)
         VRGATHER, VRGATHEREI16, VCOMPRESS,
-        // Loads and stores
-        VLD,            // Vector load  (was iType_e VLOAD)
-        VST             // Vector store (was iType_e VSTORE)
+        // Loads: unit-stride, strided, indexed (ordered and unordered),
+        // whole register and mask
+        VLE, VLSE, VLXE, VLR, VLM,
+        // Stores
+        VSE, VSSE, VSXE, VSR, VSM
     } iTypeVector_e;
 
     /* Mask logical: one mask register from two, whatever the LMUL */
@@ -300,12 +302,12 @@ package RS5_pkg;
         EW1024 = 3'b111
     } vew_e;
 
-    /* Addressing mode of a vector load or store, encoded as the mop field */
+    /* Addressing mode of a vector load or store. The ordered and */
+    /* unordered indexed accesses both run in element order        */
     typedef enum logic [1:0] {
-        UNIT_STRIDED      = 2'b00,
-        INDEXED_UNORDERED = 2'b01,
-        STRIDED           = 2'b10,
-        INDEXED_ORDERED   = 2'b11
+        UNIT_STRIDED,
+        STRIDED,
+        INDEXED
     } addrModes_e;
 
     /* A set of forms of a vector instruction, one bit each: {V, X, I}.   */
@@ -350,15 +352,14 @@ package RS5_pkg;
     /* not decode the operation in its execute cycle.                     */
     typedef struct packed {
         // Operation classes
-        logic        load;                 // VLD
-        logic        store;                // VST
-        // Loads and stores, from the fields of the instruction ('0 for the
-        // other operations)
-        addrModes_e  mem_mode;             // mop
-        logic        mem_whole_reg;        // vl<nf>r, vs<nf>r
-        logic        mem_mask;             // vlm, vsm
-        vew_e        mem_eew;              // width
-        logic [2:0]  mem_nf;               // nf
+        logic        load;                 // VLE, VLSE, VLXE, VLR, VLM
+        logic        store;                // VSE, VSSE, VSXE, VSR, VSM
+        // Loads and stores ('0 for the other operations)
+        addrModes_e  mem_mode;             // VL*E and VS*E
+        logic        mem_whole_reg;        // VLR, VSR
+        logic        mem_mask;             // VLM, VSM
+        vew_e        mem_eew;              // width field
+        logic [2:0]  mem_nf;               // nf field
         // The form of the instruction (F_V, F_X, F_I or F_NONE)
         vForms_e     form;
         logic        vset;                 // vsetvl, vsetvli, vsetivli

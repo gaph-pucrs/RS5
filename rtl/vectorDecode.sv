@@ -369,16 +369,11 @@ module vectorDecode
     logic [4:0] lumop;
     logic       eew_legal;
     logic       whole_reg_legal;
-    logic       mem_legal;
-    logic       whole_reg;
 
     assign nf    = instruction_i[31:29];
     assign mew   = instruction_i[28];
     assign mop   = instruction_i[27:26];
     assign lumop = instruction_i[24:20];
-
-    /* Whole register access: unit-stride with lumop = 01000 */
-    assign whole_reg = (mop == 2'b00) && (lumop == 5'b01000);
 
     /* EEW 8, 16 and 32. Widths 001-100 are scalar FP (no F/D), 111 is EEW = 64 */
     assign eew_legal = (funct3 inside {3'b000, 3'b101, 3'b110}) && !mew;
@@ -386,33 +381,55 @@ module vectorDecode
     /* NFIELDS = nf + 1 must be 1, 2, 4 or 8, and vd a multiple of it */
     assign whole_reg_legal = vm && (nf inside {3'd0, 3'd1, 3'd3, 3'd7}) && ((vd[2:0] & nf) == '0);
 
+    /* The load and the store of each addressing mode, VNOP when reserved */
     always_comb begin
-        if (!eew_legal)
-            mem_legal = 1'b0;
-        else if (mop == 2'b00) begin
-            unique case (lumop)
-                /* Segments (nf != 0) are not implemented yet */
-                5'b00000:   mem_legal = (nf == '0);
-                5'b01000:   mem_legal = whole_reg_legal;
-                /* vlm.v and vsm.v are encoded with EEW = 8 */
-                5'b01011:   mem_legal = vm && (nf == '0) && (funct3 == 3'b000);
-                /* Fault-only-first (10000) is not implemented yet */
-                default:    mem_legal = 1'b0;
+        decode_vector_load  = VNOP;
+        decode_vector_store = VNOP;
+        if (eew_legal) begin
+            unique case (mop)
+                2'b00:
+                    unique case (lumop)
+                        /* Segments (nf != 0) are not implemented yet */
+                        5'b00000:
+                            if (nf == '0) begin
+                                decode_vector_load  = VLE;
+                                decode_vector_store = VSE;
+                            end
+                        /* Whole register stores are encoded with EEW = 8 */
+                        5'b01000:
+                            if (whole_reg_legal) begin
+                                decode_vector_load  = VLR;
+                                if (funct3 == 3'b000)
+                                    decode_vector_store = VSR;
+                            end
+                        /* vlm.v and vsm.v are encoded with EEW = 8 */
+                        5'b01011:
+                            if (vm && nf == '0 && funct3 == 3'b000) begin
+                                decode_vector_load  = VLM;
+                                decode_vector_store = VSM;
+                            end
+                        /* Fault-only-first (10000) is not implemented yet, */
+                        /* and there is no fault-only-first store           */
+                        default: ;
+                    endcase
+                /* Strided and indexed segments are not implemented yet */
+                2'b10:
+                    if (nf == '0) begin
+                        decode_vector_load  = VLSE;
+                        decode_vector_store = VSSE;
+                    end
+                /* Indexed, unordered (01) and ordered (11) */
+                default:
+                    if (nf == '0) begin
+                        decode_vector_load  = VLXE;
+                        decode_vector_store = VSXE;
+                    end
             endcase
         end
-        else begin
-            /* Strided and indexed segments are not implemented yet */
-            mem_legal = (nf == '0);
-        end
+        /* A masked load cannot write v0 */
+        if (!vm && vd == '0)
+            decode_vector_load = VNOP;
     end
-
-    /* Whole register stores are encoded with EEW = 8 and there is no fault-only-first store */
-    logic store_legal;
-    assign store_legal = mem_legal && !(whole_reg && funct3 != 3'b000);
-
-    /* A masked load cannot write v0 */
-    assign decode_vector_load  = (mem_legal && !(!vm && vd == '0)) ? VLD : VNOP;
-    assign decode_vector_store = store_legal                       ? VST : VNOP;
 
     always_comb begin
         unique case (instruction_operation_i)
@@ -427,11 +444,7 @@ module vectorDecode
 
     /* vset*, whole register loads/stores and vmv<nr>r do not depend on */
     /* vtype, so they do not trap when vill is set                      */
-    logic whole_reg_mem;
-    assign whole_reg_mem = (instruction_operation_i inside {VLOAD, VSTORE}) && whole_reg;
-
-    assign vector_uses_vtype_o = (vector_operation_o != VNOP) && !whole_reg_mem
-                              && !(vector_operation_o inside {VSETVL, VSETVLI, VSETIVLI, VMVR});
+    assign vector_uses_vtype_o = !(vector_operation_o inside {VNOP, VSETVL, VSETVLI, VSETIVLI, VMVR, VLR, VSR});
 
     ////////////////////////////////////////////////////////////////////////
     // Vector control
@@ -446,15 +459,24 @@ module vectorDecode
     logic gather_vector;
     assign gather_vector = (op == VRGATHER && opCat == OPIVV) || (op == VRGATHEREI16);
 
+    logic is_load, is_store;
+    assign is_load  = (op inside {VLE, VLSE, VLXE, VLR, VLM});
+    assign is_store = (op inside {VSE, VSSE, VSXE, VSR, VSM});
+
     always_comb begin
         vector_ctrl_o = '0;
 
-        vector_ctrl_o.load                = (op == VLD);
-        vector_ctrl_o.store               = (op == VST);
-        if (op inside {VLD, VST}) begin
-            vector_ctrl_o.mem_mode        = addrModes_e'(mop);
-            vector_ctrl_o.mem_whole_reg   = whole_reg;
-            vector_ctrl_o.mem_mask        = (mop == 2'b00) && (lumop == 5'b01011);
+        vector_ctrl_o.load                = is_load;
+        vector_ctrl_o.store               = is_store;
+        if (is_load || is_store) begin
+            if (op inside {VLSE, VSSE})
+                vector_ctrl_o.mem_mode    = STRIDED;
+            else if (op inside {VLXE, VSXE})
+                vector_ctrl_o.mem_mode    = INDEXED;
+            else
+                vector_ctrl_o.mem_mode    = UNIT_STRIDED;
+            vector_ctrl_o.mem_whole_reg   = (op inside {VLR, VSR});
+            vector_ctrl_o.mem_mask        = (op inside {VLM, VSM});
             vector_ctrl_o.mem_nf          = nf;
             unique case (funct3)
                 3'b000:  vector_ctrl_o.mem_eew = EW8;
@@ -469,7 +491,7 @@ module vectorDecode
         vector_ctrl_o.vset                = (op inside {VSETVL, VSETVLI, VSETIVLI});
         /* vrgather.vv, vrgatherei16.vv and vcompress do not enter V_EXEC */
         vector_ctrl_o.starts_exec         = !(op inside {VNOP, VSETVL, VSETVLI, VSETIVLI, VCOMPRESS}) && !gather_vector;
-        vector_ctrl_o.arith_checked       = !(op inside {VNOP, VSETVL, VSETVLI, VSETIVLI, VMVR, VMVXS, VMVSX, VLD, VST});
+        vector_ctrl_o.arith_checked       = !(op inside {VNOP, VSETVL, VSETVLI, VSETIVLI, VMVR, VMVXS, VMVSX}) && !is_load && !is_store;
         vector_ctrl_o.vmv                 = (op == VMV);
         vector_ctrl_o.vmvr                = (op == VMVR);
         vector_ctrl_o.vmvxs               = (op == VMVXS);

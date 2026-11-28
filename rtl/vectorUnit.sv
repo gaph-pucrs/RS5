@@ -423,7 +423,7 @@ module vectorUnit
     assign mem_eew_is_sew = (vctrl_i.mem_eew == vsew);
     /* Whole register and mask accesses are not checked here. From the */
     /* control, not enable_i.                                          */
-    assign mem_indexed = vctrl_i.mem_mode inside {INDEXED_UNORDERED, INDEXED_ORDERED};
+    assign mem_indexed = (vctrl_i.mem_mode == INDEXED);
     assign mem_checked = (vctrl_i.load || vctrl_i.store) && !vctrl_i.mem_whole_reg && !vctrl_i.mem_mask;
     assign mem_illegal = mem_checked && (
                             ((mem_indexed || mem_eew_is_sew) && misaligned(rd,  {1'b0, lmul_regs}))

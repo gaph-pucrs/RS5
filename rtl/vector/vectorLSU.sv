@@ -88,7 +88,7 @@ module vectorLSU
     logic next_cycle_is_last;
     logic indexed_wait_update_index_reg;
 
-    assign indexed_wait_update_index_reg = (state == VLSU_FIRST_CYCLE && addrMode inside {INDEXED_ORDERED, INDEXED_UNORDERED} && hold_o != 1'b1);
+    assign indexed_wait_update_index_reg = (state == VLSU_FIRST_CYCLE && addrMode == INDEXED && hold_o != 1'b1);
 
     always_comb begin
         if (addrMode == UNIT_STRIDED) begin
