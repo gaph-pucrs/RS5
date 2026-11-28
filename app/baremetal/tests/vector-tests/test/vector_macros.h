@@ -594,7 +594,7 @@ static inline uint32_t vgroup_reference(vgroup_op_t op, unsigned sew, unsigned l
 // vnclipu and vnclip read vs2 at 2*SEW, filled by VFIX_PREP_WIDE at 2*LMUL.
 typedef enum { FIX_SADDU, FIX_SADD, FIX_SSUBU, FIX_SSUB,
                FIX_AADDU, FIX_AADD, FIX_ASUBU, FIX_ASUB,
-               FIX_SSRL, FIX_SSRA, FIX_NCLIPU, FIX_NCLIP } vfix_op_t;
+               FIX_SSRL, FIX_SSRA, FIX_NCLIPU, FIX_NCLIP, FIX_SMUL } vfix_op_t;
 
 static uint8_t vfix_src1[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
 
@@ -657,9 +657,10 @@ static inline uint32_t vfix_reference(vfix_op_t op, unsigned sew, uint32_t a, ui
       v = vfix_roundoff(a, shamt, vxrm);
       if (v > (int64_t)vfix_mask(sew)) { *sat = 1; v = vfix_mask(sew); }
       break;
-    default:        v = vfix_roundoff(sa, shamt, vxrm); break;
+    case FIX_NCLIP: v = vfix_roundoff(sa, shamt, vxrm); break;
+    default:        v = vfix_roundoff(sa * sb, sew - 1, vxrm); break;
   }
-  if (op == FIX_SADD || op == FIX_SSUB || op == FIX_NCLIP) {
+  if (op == FIX_SADD || op == FIX_SSUB || op == FIX_NCLIP || op == FIX_SMUL) {
     if (v > smax) { *sat = 1; v = smax; }
     if (v < smin) { *sat = 1; v = smin; }
   }

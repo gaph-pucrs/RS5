@@ -29,8 +29,7 @@ void TEST_CASE1(void) {
   EXPECT_ILLEGAL(14, 0x9e20b0d7); // vmv2r.v v1, v2 (vd not aligned)
   EXPECT_ILLEGAL(15, 0x9e30b157); // vmv2r.v v2, v3 (vs2 not aligned)
   EXPECT_ILLEGAL(16, 0x9c2030d7); // vmv1r.v with vm = 0
-  // vsmul.vv v1, v2, v0 (vmv<nr>r has no .vv form): RS5 does not implement vsmul yet
-  SKIP_ON_SAIL(EXPECT_ILLEGAL(17, 0x9e2000d7));
+  EXPECT_LEGAL(17, 0x9e2000d7); // vsmul.vv v1, v2, v0 (funct6 100111 is vmv<nr>r only as .vi)
   EXPECT_ILLEGAL(18, 0x82d675d7); // vsetvl with funct7 != 1000000
   EXPECT_ILLEGAL(19, 0x00110057); // vadd.vv v0, v1, v2, v0.t (vd = v0)
   EXPECT_ILLEGAL(20, 0x5c110057); // vmerge.vvm v0, v1, v2, v0 (vd = v0)
@@ -376,6 +375,8 @@ void TEST_CASE2(void) {
   VSET(16, e32, m1);
   EXPECT_ILLEGAL(316, 0xbe80b257); // vnclip.wi v4, v8, 1 (narrowing with SEW = 32)
   EXPECT_LEGAL(317, 0xae8fb257); // vssra.vi v4, v8, 31
+  EXPECT_ILLEGAL(318, 0x9c220057); // vsmul.vv v0, v2, v4, v0.t (vd = v0)
+  EXPECT_LEGAL(319, 0x9e25c0d7); // vsmul.vx v1, v2, a1
 }
 
 int main(void) {

@@ -360,6 +360,11 @@ module vectorLane
     logic [31:0] mult_op_a_32b;
     logic [31:0] mult_op_b_32b;
     logic [31:0] mult_result_32b;
+    /* p[31], p[30] and the OR of p[29:0] (vsmul); unused with */
+    /* VFixedPointEnable = 0                                   */
+    /* verilator lint_off UNUSEDSIGNAL */
+    logic [ 2:0] mult_round_32b;
+    /* verilator lint_on  UNUSEDSIGNAL */
 
     logic mult_low;
 
@@ -393,7 +398,8 @@ module vectorLane
         .mul_low_i       (mult_low),
         .single_cycle_i  (vsew inside {EW8, EW16} || vctrl_i.lane_wmul),
         .hold_o          (hold_mult),
-        .result_o        (mult_result_32b)
+        .result_o        (mult_result_32b),
+        .round_o         (mult_round_32b)
     );
 
 //////////////////////////////////////////////////////////////////////////////
@@ -453,6 +459,10 @@ module vectorLane
     logic [31:0] result_mult_r;
     logic [31:0] third_operand_r;
 
+    /* vsmul keeps the product shifted right by SEW - 1 */
+    logic        fixed_mul;
+    assign fixed_mul = VFixedPointEnable && vctrl_i.fixed_mul;
+
     always_comb begin
         result_mult = '0;
         unique case (vsew)
@@ -462,6 +472,8 @@ module vectorLane
                         result_mult[(16*i)+:16] = mult_result_8b[i][15:0];
                     else if (vctrl_i.mult_low)
                         result_mult[(8*i)+:8]   = mult_result_8b[i][7:0];
+                    else if (fixed_mul)
+                        result_mult[(8*i)+:8]   = mult_result_8b[i][14:7];
                     else
                         result_mult[(8*i)+:8]   = mult_result_8b[i][15:8];
 
@@ -471,11 +483,16 @@ module vectorLane
                         result_mult[(32*i)+:32] = mult_result_16b[i][31:0];
                     else if (vctrl_i.mult_low)
                         result_mult[(16*i)+:16] = mult_result_16b[i][15:0];
+                    else if (fixed_mul)
+                        result_mult[(16*i)+:16] = mult_result_16b[i][30:15];
                     else
                         result_mult[(16*i)+:16] = mult_result_16b[i][31:16];
 
             default:
-                result_mult[31:0] = mult_result_32b;
+                if (fixed_mul)
+                    result_mult[31:0] = {mult_result_32b[30:0], mult_round_32b[2]};
+                else
+                    result_mult[31:0] = mult_result_32b;
         endcase
     end
 
@@ -730,6 +747,30 @@ module vectorLane
             endcase
         end
 
+        /* vsmul, d = SEW - 1: the product rounds by p[SEW-1], p[SEW-2] and */
+        /* the OR of the bits below, and overflows only as the product of  */
+        /* two most negative values, when its two upper bits differ        */
+        logic [3:0] increment_mul, overflow_mul;
+
+        always_comb begin
+            unique case (vsew)
+                EW8:
+                    for (int i = 0; i < 4; i++) begin
+                        increment_mul[i] = round_increment(vxrm_i, mult_result_8b[i][7], mult_result_8b[i][6], |mult_result_8b[i][5:0]);
+                        overflow_mul[i]  = mult_result_8b[i][15] != mult_result_8b[i][14];
+                    end
+                EW16:
+                    for (int i = 0; i < 2; i++) begin
+                        increment_mul[(2*i)+:2] = {2{round_increment(vxrm_i, mult_result_16b[i][15], mult_result_16b[i][14], |mult_result_16b[i][13:0])}};
+                        overflow_mul[(2*i)+:2]  = {2{mult_result_16b[i][31] != mult_result_16b[i][30]}};
+                    end
+                default: begin
+                    increment_mul = {4{round_increment(vxrm_i, mult_round_32b[2], mult_round_32b[1], mult_round_32b[0])}};
+                    overflow_mul  = {4{mult_result_32b[31] != mult_result_32b[30]}};
+                end
+            endcase
+        end
+
         /* top = ext(summand_1) + ext(summand_2) + carry-out at bit SEW: the */
         /* operands are sign-extended by the signed instructions; the       */
         /* inverted subtraend of an unsigned subtraction extends with 1     */
@@ -747,9 +788,15 @@ module vectorLane
                     ext_2 = summand_2[8*last+7];
                 else
                     ext_2 = vctrl_i.is_sub;
-                top[b] = ext_1 ^ ext_2 ^ result_add_bytes[last][8];
+                /* vsmul keeps the overflow of its product in top */
+                if (vctrl_i.fixed_mul)
+                    top[b] = overflow_mul[b];
+                else
+                    top[b] = ext_1 ^ ext_2 ^ result_add_bytes[last][8];
                 /* vaadd*, vasub*: d = 1, v[d] and v[d-1] are sum bits 1 and 0 */
-                if (vctrl_i.fixed_average)
+                if (vctrl_i.fixed_mul)
+                    increment[b] = increment_mul[b];
+                else if (vctrl_i.fixed_average)
                     increment[b] = round_increment(vxrm_i, result_add[8*first+1], result_add[8*first], 1'b0);
                 else if (vctrl_i.fixed_shift)
                     increment[b] = increment_shift[b];
@@ -759,7 +806,7 @@ module vectorLane
         end
 
         logic [LLEN/8-1:0] top_r, increment_r;
-        logic              fixed_r, saturate_r, average_r, clip_r, signed_r, sub_r;
+        logic              fixed_r, saturate_r, average_r, clip_r, mul_r, signed_r, sub_r;
         vew_e              vsew_r;
 
         always_ff @(posedge clk or negedge reset_n) begin
@@ -770,6 +817,7 @@ module vectorLane
                 saturate_r  <= 1'b0;
                 average_r   <= 1'b0;
                 clip_r      <= 1'b0;
+                mul_r       <= 1'b0;
                 signed_r    <= 1'b0;
                 sub_r       <= 1'b0;
                 vsew_r      <= EW8;
@@ -781,14 +829,16 @@ module vectorLane
                 saturate_r  <= vctrl_i.fixed_saturate;
                 average_r   <= vctrl_i.fixed_average;
                 clip_r      <= vctrl_i.fixed_shift && vctrl_i.narrowing;
+                mul_r       <= vctrl_i.fixed_mul;
                 signed_r    <= vctrl_i.fixed_signed;
                 sub_r       <= vctrl_i.is_sub;
                 vsew_r      <= vsew;
             end
         end
 
-        /* vaadd* and vasub* shift {top, sum} right by one; they and the  */
-        /* shifts add the increment                                       */
+        /* vaadd* and vasub* shift {top, sum} right by one; vsmul takes the */
+        /* product shifted by the multiplier demux; they and the shifts add */
+        /* the increment                                                    */
         logic [LLEN-1:0] rounded;
 
         always_comb begin
@@ -802,7 +852,9 @@ module vectorLane
                 last  = element_last(b, vsew_r);
                 first = element_first(b, vsew_r);
 
-                if (!average_r)
+                if (mul_r)
+                    pre = result_mult_o[(64*(b/4)+8*(b%4))+:8];
+                else if (!average_r)
                     pre = result_r[(8*b)+:8];
                 else if (b == last)
                     pre = {top_r[b], result_r[(8*b+1)+:7]};
@@ -861,7 +913,8 @@ module vectorLane
         /* a subtraction), to all ones (addition) or zero (subtraction);   */
         /* signed, when top differs from the sign of the sum, to the       */
         /* largest positive (top clear) or negative value. The clips       */
-        /* saturate the lower half to the largest value of SEW of its sign */
+        /* saturate the lower half to the largest value of SEW of its      */
+        /* sign, and vsmul to the largest positive value                   */
         logic [LLEN-1:0]   result_fixed;
         logic [LLEN/8-1:0] saturated;
 
@@ -883,10 +936,16 @@ module vectorLane
                     saturated[b] = top_r[b];
                 else if (clip_r)
                     saturated[b] = clip_overflow[b];
+                else if (mul_r)
+                    saturated[b] = top_r[b];
                 else
                     saturated[b] = 1'b0;
 
-                if (clip_r && !signed_r)
+                if (mul_r && b == last)
+                    saturation = 8'h7f;
+                else if (mul_r)
+                    saturation = 8'hff;
+                else if (clip_r && !signed_r)
                     saturation = '1;
                 else if (clip_r && lower_msb)
                     saturation = {clip_negative[b], {7{!clip_negative[b]}}};

@@ -391,6 +391,9 @@ package RS5_pkg;
         // from the bits shifted out; vnclipu and vnclip (narrowing) clip
         // the 2*SEW result to SEW
         logic        fixed_shift;
+        // vsmul: the product shifted right by SEW - 1, rounded by vxrm and
+        // saturated when both operands are the most negative value
+        logic        fixed_mul;
         // Datapath
         // The adder subtracts: the second addend is inverted and the
         // carry-in of each element is set (a + ~b + 1 = a - b)

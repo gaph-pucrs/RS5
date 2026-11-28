@@ -100,7 +100,7 @@ module vectorDecode
             VRGATHER, VRGATHEREI16, VCOMPRESS:      return VGatherEnable;
             VSADDU, VSADD, VSSUBU, VSSUB,
             VAADDU, VAADD, VASUBU, VASUB,
-            VSSRL, VSSRA, VNCLIPU, VNCLIP:          return VFixedPointEnable;
+            VSSRL, VSSRA, VNCLIPU, VNCLIP, VSMUL:   return VFixedPointEnable;
             default:                                return 1'b1;
         endcase
     endfunction
@@ -159,6 +159,17 @@ module vectorDecode
     assign vmvr_legal = vm && (vs1 inside {5'd0, 5'd1, 5'd3, 5'd7})
                      && ((vd  & vs1) == '0) && ((vs2 & vs1) == '0);
 
+    /* funct6 100111: vsmul as .vv and .vx, vmv<nr>r as .vi */
+    iTypeVector_e vsmul_vmvr;
+    always_comb begin
+        if (form != F_I)
+            vsmul_vmvr = VSMUL;
+        else if (vmvr_legal)
+            vsmul_vmvr = VMVR;
+        else
+            vsmul_vmvr = VNOP;
+    end
+
     funct6_decode_t opi;
     always_comb begin
         unique case (funct6) inside
@@ -197,8 +208,7 @@ module vectorDecode
             6'b100010:     opi = '{VSSUBU, F_VX};
             6'b100011:     opi = '{VSSUB,  F_VX};
             6'b100101:     opi = '{VSLL,   F_VXI};
-            /* .vi is vmv<nr>r; .vv and .vx are vsmul, not implemented yet */
-            6'b100111:     opi = '{vmvr_legal ? VMVR : VNOP, F_I};
+            6'b100111:     opi = '{vsmul_vmvr, F_VXI};
             6'b101000:     opi = '{VSRL,   F_VXI};
             6'b101001:     opi = '{VSRA,   F_VXI};
             6'b101010:     opi = '{VSSRL,  F_VXI};
@@ -464,7 +474,7 @@ module vectorDecode
         vector_ctrl_o.multiplies_vd       = (op inside {VMADD, VNMSUB});
         vector_ctrl_o.widening_multiply   = (op inside {VWMUL, VWMULU, VWMULSU, VWMACCU, VWMACC, VWMACCSU, VWMACCUS});
         vector_ctrl_o.widening_accumulate = (op inside {VWMACCU, VWMACC, VWMACCSU, VWMACCUS});
-        vector_ctrl_o.multiply            = (op inside {VMUL, VMULH, VMULHSU, VMULHU})
+        vector_ctrl_o.multiply            = (op inside {VMUL, VMULH, VMULHSU, VMULHU, VSMUL})
                                          || vector_ctrl_o.accumulate || vector_ctrl_o.widening_multiply;
         vector_ctrl_o.widening            = vector_ctrl_o.widening_multiply
                                          || (op inside {VWADDU, VWADD, VWSUBU, VWSUB, VWADDU_W, VWADD_W, VWSUBU_W, VWSUB_W});
@@ -488,11 +498,12 @@ module vectorDecode
         vector_ctrl_o.compress            = (op == VCOMPRESS);
         vector_ctrl_o.shift               = (op inside {VSRL, VSLL, VSRA, VNSRL, VNSRA, VSSRL, VSSRA, VNCLIPU, VNCLIP});
         vector_ctrl_o.fixed_point         = (op inside {VSADDU, VSADD, VSSUBU, VSSUB, VAADDU, VAADD, VASUBU, VASUB,
-                                                        VSSRL, VSSRA, VNCLIPU, VNCLIP});
-        vector_ctrl_o.fixed_signed        = (op inside {VSADD, VSSUB, VAADD, VASUB, VSSRA, VNCLIP});
+                                                        VSSRL, VSSRA, VNCLIPU, VNCLIP, VSMUL});
+        vector_ctrl_o.fixed_signed        = (op inside {VSADD, VSSUB, VAADD, VASUB, VSSRA, VNCLIP, VSMUL});
         vector_ctrl_o.fixed_saturate      = (op inside {VSADDU, VSADD, VSSUBU, VSSUB});
         vector_ctrl_o.fixed_average       = (op inside {VAADDU, VAADD, VASUBU, VASUB});
         vector_ctrl_o.fixed_shift         = (op inside {VSSRL, VSSRA, VNCLIPU, VNCLIP});
+        vector_ctrl_o.fixed_mul           = (op == VSMUL);
 
         /* The adder computes a - b as a + ~b + 1. The magnitude compares and */
         /* min/max subtract too, and the lanes take a >= b from the carry-out */
@@ -550,7 +561,7 @@ module vectorDecode
         endcase
 
         unique case (op)
-            VMULH, VWMUL, VWMACC:        vector_ctrl_o.mult_signed_mode = 2'b11;
+            VMULH, VWMUL, VWMACC, VSMUL: vector_ctrl_o.mult_signed_mode = 2'b11;
             VMULHSU, VWMULSU, VWMACCUS:  vector_ctrl_o.mult_signed_mode = 2'b01;
             VWMACCSU:                    vector_ctrl_o.mult_signed_mode = 2'b10;
             default:                     vector_ctrl_o.mult_signed_mode = 2'b00;

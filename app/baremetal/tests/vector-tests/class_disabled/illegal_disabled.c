@@ -65,6 +65,8 @@ void TEST_CASE1(void) {
   EXPECT_ILLEGAL(52, 0xae25c0d7); // vssra.vx v1, v2, a1 (VFixedPointEnable)
   EXPECT_ILLEGAL(53, 0xba21b0d7); // vnclipu.wi v1, v2, 3 (VFixedPointEnable)
   EXPECT_ILLEGAL(54, 0xbe25c0d7); // vnclip.wx v1, v2, a1 (VFixedPointEnable)
+  EXPECT_ILLEGAL(55, 0x9e2180d7); // vsmul.vv v1, v2, v3 (VFixedPointEnable)
+  EXPECT_ILLEGAL(56, 0x9e25c0d7); // vsmul.vx v1, v2, a1 (VFixedPointEnable)
 }
 
 int main(void) {

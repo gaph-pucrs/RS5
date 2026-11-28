@@ -479,7 +479,11 @@ module execute
             .mul_low_i        (mul_low),
             .hold_o           (hold_mul),
             .single_cycle_i   (1'b0),
-            .result_o         (mul_result)
+            .result_o         (mul_result),
+            /* The rounding bits of the vector vsmul */
+            /* verilator lint_off PINCONNECTEMPTY */
+            .round_o          ()
+            /* verilator lint_on PINCONNECTEMPTY */
         );
     end
     else begin : gen_zmmul_off
