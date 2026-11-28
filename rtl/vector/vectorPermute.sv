@@ -30,7 +30,7 @@ module vectorPermute
     input  logic                        gather_ei16_i,
     input  logic                        gather_scalar_i,
     input  logic                        compress_i,
-    input  opCat_e                      opCat,
+    input  vForms_e                     form,
     input  logic [4:0]                  rd,
     input  logic [4:0]                  rs1,
     input  logic [4:0]                  rs2,
@@ -214,7 +214,7 @@ module vectorPermute
             index = stage0_elem;
         else if (gather_vector_i)
             index = element_at(vs1_data_i, index_bytes[BYTE_BITS-1:0], index_ew);
-        else if (opCat == OPIVI)
+        else if (form == F_I)
             index = {27'b0, rs1};
         else
             index = op1_scalar_i;

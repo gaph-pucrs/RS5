@@ -110,17 +110,6 @@ module vectorDecode
     // in some of the forms V (.vv, .vs), X (.vx) and I (.vi)
     ////////////////////////////////////////////////////////////////////////
 
-    /* A set of forms, one bit each: {V, X, I} */
-    typedef enum logic [2:0] {
-        F_NONE = 3'b000,
-        F_I    = 3'b001,
-        F_X    = 3'b010,
-        F_XI   = 3'b011,
-        F_V    = 3'b100,
-        F_VX   = 3'b110,
-        F_VXI  = 3'b111
-    } vForms_e;
-
     typedef struct packed {
         iTypeVector_e op;
         vForms_e      forms;
@@ -462,6 +451,21 @@ module vectorDecode
 
         vector_ctrl_o.load                = (op == VLD);
         vector_ctrl_o.store               = (op == VST);
+        if (op inside {VLD, VST}) begin
+            vector_ctrl_o.mem_mode        = addrModes_e'(mop);
+            vector_ctrl_o.mem_whole_reg   = whole_reg;
+            vector_ctrl_o.mem_mask        = (mop == 2'b00) && (lumop == 5'b01011);
+            vector_ctrl_o.mem_nf          = nf;
+            unique case (funct3)
+                3'b000:  vector_ctrl_o.mem_eew = EW8;
+                3'b101:  vector_ctrl_o.mem_eew = EW16;
+                default: vector_ctrl_o.mem_eew = EW32;
+            endcase
+        end
+        /* In loads and stores, funct3 is the width, not the form */
+        else begin
+            vector_ctrl_o.form            = form;
+        end
         vector_ctrl_o.vset                = (op inside {VSETVL, VSETVLI, VSETIVLI});
         /* vrgather.vv, vrgatherei16.vv and vcompress do not enter V_EXEC */
         vector_ctrl_o.starts_exec         = !(op inside {VNOP, VSETVL, VSETVLI, VSETIVLI, VCOMPRESS}) && !gather_vector;

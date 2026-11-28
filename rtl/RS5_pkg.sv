@@ -288,6 +288,39 @@ package RS5_pkg;
                           VWREDSUMU, VWREDSUM};
     endfunction
 
+    // Element width
+    typedef enum logic [2:0] {
+        EW8    = 3'b000,
+        EW16   = 3'b001,
+        EW32   = 3'b010,
+        EW64   = 3'b011,
+        EW128  = 3'b100,
+        EW256  = 3'b101,
+        EW512  = 3'b110,
+        EW1024 = 3'b111
+    } vew_e;
+
+    /* Addressing mode of a vector load or store, encoded as the mop field */
+    typedef enum logic [1:0] {
+        UNIT_STRIDED      = 2'b00,
+        INDEXED_UNORDERED = 2'b01,
+        STRIDED           = 2'b10,
+        INDEXED_ORDERED   = 2'b11
+    } addrModes_e;
+
+    /* A set of forms of a vector instruction, one bit each: {V, X, I}.   */
+    /* The form of one instruction is one of F_V (.vv, .vs, .vm), F_X     */
+    /* (.vx) and F_I (.vi), or F_NONE                                     */
+    typedef enum logic [2:0] {
+        F_NONE = 3'b000,
+        F_I    = 3'b001,
+        F_X    = 3'b010,
+        F_XI   = 3'b011,
+        F_V    = 3'b100,
+        F_VX   = 3'b110,
+        F_VXI  = 3'b111
+    } vForms_e;
+
     /* Integer extension of a vector source: none, or from 1/2 or 1/4 of SEW */
     typedef enum logic [1:0] {
         EXT_NONE, EXT_VF2, EXT_VF4
@@ -319,6 +352,15 @@ package RS5_pkg;
         // Operation classes
         logic        load;                 // VLD
         logic        store;                // VST
+        // Loads and stores, from the fields of the instruction ('0 for the
+        // other operations)
+        addrModes_e  mem_mode;             // mop
+        logic        mem_whole_reg;        // vl<nf>r, vs<nf>r
+        logic        mem_mask;             // vlm, vsm
+        vew_e        mem_eew;              // width
+        logic [2:0]  mem_nf;               // nf
+        // The form of the instruction (F_V, F_X, F_I or F_NONE)
+        vForms_e     form;
         logic        vset;                 // vsetvl, vsetvli, vsetivli
         // Runs the vector unit state machine: every operation but vset*
         logic        starts_exec;
@@ -631,18 +673,6 @@ package RS5_pkg;
         M_EXT_INT = 11
     } interruptionCode_e;
 
-    // Element width
-    typedef enum logic [2:0] {
-        EW8    = 3'b000,
-        EW16   = 3'b001,
-        EW32   = 3'b010,
-        EW64   = 3'b011,
-        EW128  = 3'b100,
-        EW256  = 3'b101,
-        EW512  = 3'b110,
-        EW1024 = 3'b111
-    } vew_e;
-
     // Length multiplier
     typedef enum logic [2:0] {
         LMUL_1    = 3'b000,
@@ -666,13 +696,6 @@ package RS5_pkg;
         OPMVX = 3'b110,
         OPCFG = 3'b111
     } opCat_e;
-
-    typedef enum {
-        UNIT_STRIDED,
-        INDEXED_UNORDERED,
-        STRIDED,
-        INDEXED_ORDERED
-    } addrModes_e;
 
     typedef enum integer {
         RED_MINU,

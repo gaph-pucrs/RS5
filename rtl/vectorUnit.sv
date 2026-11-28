@@ -38,7 +38,11 @@ module vectorUnit
     input   logic                  reset_n,
     input   logic                  stall,
 
+    /* Only the register fields, vm and zimm: the other fields come */
+    /* decoded in vctrl_i                                            */
+    /* verilator lint_off UNUSEDSIGNAL */
     input   logic [31:0]           instruction_i,
+    /* verilator lint_on UNUSEDSIGNAL */
     input   logic                  enable_i,
     /* Only passed to the CSRs: the vector unit reads the control */
     /* decoded with it in vectorDecode                             */
@@ -77,7 +81,6 @@ module vectorUnit
     logic [ 4:0] rd, rs1, rs2;
     logic [10:0] zimm;
     logic        vm;
-    opCat_e      opCat;
     logic        op_vector, op_vload, op_vstore;
     logic        mask_full_result;
     logic        whole_reg_load_store;
@@ -135,14 +138,13 @@ module vectorUnit
     assign vm  = instruction_i[25];
 
     assign zimm     = {instruction_i[30:20]};
-    assign opCat    = opCat_e'(instruction_i[14:12]);
 
     assign op_vload  = enable_i && vctrl_i.load;
     assign op_vstore = enable_i && vctrl_i.store;
     assign op_vector = enable_i && !vctrl_i.load && !vctrl_i.store;
 
-    assign whole_reg_load_store   = (instruction_i[24:20] == 5'b01000 && (op_vload || op_vstore) && instruction_i[27:26] == 2'b00);
-    assign mask_load_store        = (instruction_i[24:20] == 5'b01011 && (op_vload || op_vstore) && instruction_i[27:26] == 2'b00);
+    assign whole_reg_load_store   = (op_vload || op_vstore) && vctrl_i.mem_whole_reg;
+    assign mask_load_store        = (op_vload || op_vstore) && vctrl_i.mem_mask;
     /* Whole register loads/stores and vmv<nr>r ignore vl and vtype */
     assign whole_reg_instruction  = whole_reg_load_store || (op_vector && vctrl_i.vmvr);
     /* Mask results computed for the whole register at once, on result_alu, */
@@ -331,7 +333,7 @@ module vectorUnit
     logic check_vd, check_vs2, check_vs1;
     logic arith_illegal;
 
-    assign vs1_is_vector = (opCat inside {OPIVV, OPMVV});
+    assign vs1_is_vector = (vctrl_i.form == F_V);
     assign check_vd      = !(vctrl_i.mask_result || vctrl_i.reduction || vctrl_i.scalar_mask);
     /* The mask logical, set-first and counting sources are single mask */
     /* registers                                                         */
@@ -418,18 +420,11 @@ module vectorUnit
     logic mem_eew_is_sew;
     logic mem_checked;
     logic mem_indexed;
-    always_comb begin
-        unique case (instruction_i[14:12])
-            3'b000:  mem_eew_is_sew = (vsew == EW8);
-            3'b101:  mem_eew_is_sew = (vsew == EW16);
-            default: mem_eew_is_sew = (vsew == EW32);
-        endcase
-    end
-    /* Whole register and mask accesses (unit-stride, lumop 01000 and 01011) */
-    /* are not checked here. Decoded from the instruction, not enable_i.     */
-    assign mem_indexed = instruction_i[26];
-    assign mem_checked = (vctrl_i.load || vctrl_i.store)
-                      && !(instruction_i[27:26] == 2'b00 && instruction_i[24:20] inside {5'b01000, 5'b01011});
+    assign mem_eew_is_sew = (vctrl_i.mem_eew == vsew);
+    /* Whole register and mask accesses are not checked here. From the */
+    /* control, not enable_i.                                          */
+    assign mem_indexed = vctrl_i.mem_mode inside {INDEXED_UNORDERED, INDEXED_ORDERED};
+    assign mem_checked = (vctrl_i.load || vctrl_i.store) && !vctrl_i.mem_whole_reg && !vctrl_i.mem_mask;
     assign mem_illegal = mem_checked && (
                             ((mem_indexed || mem_eew_is_sew) && misaligned(rd,  {1'b0, lmul_regs}))
                         ||  ( mem_indexed && mem_eew_is_sew  && misaligned(rs2, {1'b0, lmul_regs}))
@@ -568,7 +563,7 @@ module vectorUnit
     assign slide_setup = VSlideEnable && state == V_IDLE && op_vector && vctrl_i.slide_rs1_offset && !slide_offset_valid;
 
     always_comb begin
-        if (opCat == OPIVI)
+        if (vctrl_i.form == F_I)
             slide_offset = {27'b0, rs1};
         else if (op1_scalar_i >= VLEN)
             slide_offset = VLEN;
@@ -696,7 +691,7 @@ module vectorUnit
             endcase
         end
         else if (whole_reg_load_store) begin
-            unique case (instruction_i[31:29])
+            unique case (vctrl_i.mem_nf)
                 3'h1:    vlmul_effective = LMUL_2;
                 3'h3:    vlmul_effective = LMUL_4;
                 3'h7:    vlmul_effective = LMUL_8;
@@ -1170,10 +1165,10 @@ module vectorUnit
                 second_operand <= gather_element;
             end
             else begin
-                unique case (opCat)
-                    OPIVX, OPFVF, OPMVX: second_operand <= scalar_replicated;
-                    OPIVI:               second_operand <= imm_replicated;
-                    default:             second_operand <= vs1_extended;
+                unique case (vctrl_i.form)
+                    F_X:     second_operand <= scalar_replicated;
+                    F_I:     second_operand <= imm_replicated;
+                    default: second_operand <= vs1_extended;
                 endcase
             end
         end
@@ -1195,7 +1190,7 @@ module vectorUnit
             .gather_ei16_i        (vctrl_i.gather_ei16),
             .gather_scalar_i      (vctrl_i.gather_scalar),
             .compress_i           (vctrl_i.compress),
-            .opCat                (opCat),
+            .form                 (vctrl_i.form),
             .rd                   (rd),
             .rs1                  (rs1),
             .rs2                  (rs2),
@@ -1242,7 +1237,8 @@ module vectorUnit
         .clk                    (clk),
         .reset_n                (reset_n),
         .stall                  (stall),
-        .instruction_i          (instruction_i),
+        .addrMode               (vctrl_i.mem_mode),
+        .width                  (vctrl_i.mem_eew),
         .base_address_i         (op1_scalar_i),
         .stride_i               (op2_scalar_i),
         .indexed_offsets_i      (first_operand),

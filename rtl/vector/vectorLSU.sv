@@ -24,9 +24,9 @@ module vectorLSU
     input  logic                      reset_n,
     input  logic                      stall,
 
-    /* verilator lint_off UNUSEDSIGNAL */
-    input  logic [31:0]               instruction_i,
-    /* verilator lint_on UNUSEDSIGNAL */
+    /* Addressing mode and EEW of the instruction */
+    input  addrModes_e                addrMode,
+    input  vew_e                      width,
     input  logic [31:0]               base_address_i,
     input  logic [31:0]               stride_i,
     input  logic [VLEN-1:0]           indexed_offsets_i,
@@ -74,29 +74,6 @@ module vectorLSU
 //////////////////////////////////////////////////////////////////////////////
 // Decoding
 //////////////////////////////////////////////////////////////////////////////
-
-    // logic [2:0] nf;
-    // logic       mew;
-    // logic [4:0] lumop;
-    //vlmul_e     vlmul_effective;
-
-    vew_e       width;
-    addrModes_e addrMode;
-
-    // assign nf       = instruction_i[31:29];
-    // assign mew      = instruction_i[28];
-    // assign lumop    = instruction_i[24:20];
-    // assign vlmul_effective = (width/sew)*lmul;
-
-    assign addrMode = addrModes_e'(instruction_i[27:26]);
-
-    always_comb
-        unique case (instruction_i[14:12])
-                3'b000:  width = EW8;
-                3'b101:  width = EW16;
-                3'b111:  width = EW64;
-                default: width = EW32;
-        endcase
 
     assign elementsPerRegister = VLENB >> width;
 
