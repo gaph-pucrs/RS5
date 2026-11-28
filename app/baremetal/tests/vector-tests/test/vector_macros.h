@@ -428,82 +428,150 @@ static inline unsigned long current_vlmax(void) {
     printf("PASSED.\n");                                                              \
   } while (0)
 
-// Slides over whole register groups, at any VLEN. SLIDE_PREP, at the LMUL of
-// the slide, fills the vd and vs2 groups (the whole register when LMUL < 1)
-// and v0 with fixed patterns and keeps a copy of the groups, vs2 last, so
-// that with vd = vs2 both copies hold the source. SLIDE_CMP, right after the
-// slide, checks every element up to VLMAX: the active body elements against
-// slide_reference, and the masked-off and tail elements against the old vd.
-typedef enum { SLIDE_UP, SLIDE_DOWN, SLIDE_1UP, SLIDE_1DOWN } slide_op_t;
+// Whole register groups, at any VLEN, for the slides and the gathers.
+// VGROUP_PREP, at the LMUL of the instruction, fills the vd and vs2 groups
+// (the whole register when LMUL < 1) and v0 with fixed patterns and keeps a
+// copy of the groups, vs2 last, so that with vd = vs2 both copies hold the
+// source. VGROUP_INDEX then fills the index group (vs1) of a vrgather.vv or
+// vrgatherei16.vv and keeps its copy. VGROUP_CMP, right after the
+// instruction, checks every element up to VLMAX: the active body elements
+// against vgroup_reference, and the masked-off and tail elements against the
+// old vd. GATHER_X is vrgather.vx and .vi, with the index in off.
+typedef enum { SLIDE_UP, SLIDE_DOWN, SLIDE_1UP, SLIDE_1DOWN,
+               GATHER, GATHER_EI16, GATHER_X } vgroup_op_t;
 
-static uint8_t sld_src_pattern[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
-static uint8_t sld_old_pattern[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
-static uint8_t sld_mask_pattern[VREG_MAX_BYTES] __attribute__((aligned(64)));
-static uint8_t sld_src[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
-static uint8_t sld_old[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t vgroup_src_pattern[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t vgroup_old_pattern[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t vgroup_mask_pattern[VREG_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t vgroup_src[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t vgroup_old[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t vgroup_index[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
 
-static inline void slide_patterns(void) {
+static inline void vgroup_patterns(void) {
   for (unsigned long i = 0; i < VREG_GROUP_MAX_BYTES; i++) {
-    sld_src_pattern[i] = (uint8_t)(5 * i + 1);
-    sld_old_pattern[i] = (uint8_t)(0xA5 ^ (3 * i));
+    vgroup_src_pattern[i] = (uint8_t)(5 * i + 1);
+    vgroup_old_pattern[i] = (uint8_t)(0xA5 ^ (3 * i));
   }
   for (unsigned long i = 0; i < VREG_MAX_BYTES; i++)
-    sld_mask_pattern[i] = (uint8_t)(0x5B * (i + 1));
+    vgroup_mask_pattern[i] = (uint8_t)(0x5B * (i + 1));
 }
 
-#define SLIDE_PREP(lmul, vd, vs2)                                                     \
+#define VGROUP_PREP(lmul, vd, vs2)                                                    \
   do {                                                                                \
-    slide_patterns();                                                                 \
+    vgroup_patterns();                                                                \
     asm volatile("vsetvli t0, %0, e8, m1, ta, ma" ::"r"(-1) : "t0");                  \
-    asm volatile("vle8.v v0, (%0)" ::"r"(sld_mask_pattern) : "memory");               \
+    asm volatile("vle8.v v0, (%0)" ::"r"(vgroup_mask_pattern) : "memory");            \
     asm volatile("vs1r.v v0, (%0)" ::"r"(chk_v0) : "memory");                         \
-    asm volatile("vl1re8.v " #vd ", (%0)" ::"r"(sld_old_pattern) : "memory");         \
-    asm volatile("vl1re8.v " #vs2 ", (%0)" ::"r"(sld_src_pattern) : "memory");        \
+    asm volatile("vl1re8.v " #vd ", (%0)" ::"r"(vgroup_old_pattern) : "memory");      \
+    asm volatile("vl1re8.v " #vs2 ", (%0)" ::"r"(vgroup_src_pattern) : "memory");     \
     asm volatile("vsetvli t0, %0, e8, " #lmul ", ta, ma" ::"r"(-1) : "t0");           \
-    asm volatile("vle8.v " #vd ", (%0)" ::"r"(sld_old_pattern) : "memory");           \
-    asm volatile("vle8.v " #vs2 ", (%0)" ::"r"(sld_src_pattern) : "memory");          \
-    asm volatile("vse8.v " #vs2 ", (%0)" ::"r"(sld_src) : "memory");                  \
-    asm volatile("vse8.v " #vd ", (%0)" ::"r"(sld_old) : "memory");                   \
+    asm volatile("vle8.v " #vd ", (%0)" ::"r"(vgroup_old_pattern) : "memory");        \
+    asm volatile("vle8.v " #vs2 ", (%0)" ::"r"(vgroup_src_pattern) : "memory");       \
+    asm volatile("vse8.v " #vs2 ", (%0)" ::"r"(vgroup_src) : "memory");               \
+    asm volatile("vse8.v " #vd ", (%0)" ::"r"(vgroup_old) : "memory");                \
   } while (0)
 
-// Element i of vd after the slide, with chk_vl the vl of the slide
-static inline uint32_t slide_reference(slide_op_t op, unsigned sew, unsigned long i,
-                                       unsigned long vlmax, unsigned long off,
-                                       uint32_t scalar, int masked) {
+// Index i of a gather, of EEW isew: (7i + 3) mod (3 VLMAX / 2 + 1), so that
+// about one in three is at or above VLMAX, and every eighth the largest
+// index of the EEW
+static inline void vgroup_indices(unsigned isew, unsigned long vlmax) {
+  uint32_t largest = (isew == 32) ? 0xffffffffu : ((1u << isew) - 1);
+  for (unsigned long i = 0; i < vlmax; i++) {
+    uint32_t idx = (uint32_t)((7 * i + 3) % (vlmax + vlmax / 2 + 1));
+    if (i % 8 == 5)
+      idx = largest;
+    for (unsigned b = 0; b < isew / 8; b++)
+      vgroup_index[i * (isew / 8) + b] = (uint8_t)(idx >> (8 * b));
+  }
+}
+
+// The index group at EEW isew and EMUL ilmul, for data at SEW sew and LMUL
+// lmul (VLMAX indices)
+#define VGROUP_INDEX(sew, lmul, isew, ilmul, vs1)                                     \
+  do {                                                                                \
+    unsigned long vgroup_vlmax;                                                       \
+    asm volatile("vsetvli %0, %1, e" #sew ", " #lmul ", ta, ma"                       \
+                 : "=r"(vgroup_vlmax) : "r"(-1));                                     \
+    vgroup_indices(isew, vgroup_vlmax);                                               \
+    asm volatile("vsetvli t0, %0, e" #isew ", " #ilmul ", ta, ma" ::"r"(-1) : "t0");  \
+    asm volatile("vle" #isew ".v " #vs1 ", (%0)" ::"r"(vgroup_index) : "memory");     \
+  } while (0)
+
+// Element i of vd after the instruction, with chk_vl its vl
+static inline uint32_t vgroup_reference(vgroup_op_t op, unsigned sew, unsigned long i,
+                                        unsigned long vlmax, unsigned long off,
+                                        uint32_t scalar, int masked) {
   uint32_t mask = (sew == 32) ? 0xffffffffu : ((1u << sew) - 1);
+  unsigned long idx;
   if (i >= chk_vl || (masked && !chk_bit(chk_v0, i)))
-    return chk_elem(sld_old, i, sew);
+    return chk_elem(vgroup_old, i, sew);
   switch (op) {
     case SLIDE_UP:
       if (i < off)
-        return chk_elem(sld_old, i, sew);
-      return chk_elem(sld_src, i - off, sew);
+        return chk_elem(vgroup_old, i, sew);
+      return chk_elem(vgroup_src, i - off, sew);
     case SLIDE_DOWN:
       if (off < vlmax && i < vlmax - off)
-        return chk_elem(sld_src, i + off, sew);
+        return chk_elem(vgroup_src, i + off, sew);
       return 0;
     case SLIDE_1UP:
       if (i == 0)
         return scalar & mask;
-      return chk_elem(sld_src, i - 1, sew);
-    default:
+      return chk_elem(vgroup_src, i - 1, sew);
+    case SLIDE_1DOWN:
       if (i == chk_vl - 1)
         return scalar & mask;
-      return chk_elem(sld_src, i + 1, sew);
+      return chk_elem(vgroup_src, i + 1, sew);
+    default:
+      if (op == GATHER_X)
+        idx = off;
+      else if (op == GATHER_EI16)
+        idx = chk_elem(vgroup_index, i, 16);
+      else
+        idx = chk_elem(vgroup_index, i, sew);
+      if (idx >= vlmax)
+        return 0;
+      return chk_elem(vgroup_src, idx, sew);
   }
 }
 
-#define SLIDE_CMP(casenum, op, sew, lmul, vd, off, scalar, masked)                    \
+#define VGROUP_CMP(casenum, op, sew, lmul, vd, off, scalar, masked)                   \
   do {                                                                                \
     chk_vl = current_vl();                                                            \
-    unsigned long sld_vlmax = current_vlmax();                                        \
+    unsigned long vgroup_vlmax = current_vlmax();                                     \
     asm volatile("vsetvli t0, %0, e8, " #lmul ", ta, ma" ::"r"(-1) : "t0");           \
     asm volatile("vse8.v " #vd ", (%0)" ::"r"(chk_got) : "memory");                   \
     printf("Checking the results of the test case %d:\n", casenum);                   \
-    for (unsigned long i = 0; i < sld_vlmax; i++) {                                   \
-      uint32_t exp = slide_reference(op, sew, i, sld_vlmax, off, scalar, masked);     \
+    for (unsigned long i = 0; i < vgroup_vlmax; i++) {                                \
+      uint32_t exp = vgroup_reference(op, sew, i, vgroup_vlmax, off, scalar, masked); \
       if (chk_elem(chk_got, i, sew) != exp) {                                         \
         printf("Index %d FAILED. Got %x, expected %x.\n", i, chk_elem(chk_got, i, sew), exp); \
+        num_failed++;                                                                 \
+        return;                                                                       \
+      }                                                                               \
+    }                                                                                 \
+    printf("PASSED.\n");                                                              \
+  } while (0)
+
+// vrgather.vv and vrgatherei16.vv: like VCMP, with the golden vector written
+// for a VLEN where every index is below VLMAX, but an active element whose
+// index (vs1, of EEW isew) is at or above VLMAX is 0. Checked up to the
+// current vl.
+#define VRGATHER_CMP(casenum, T, sew, vd, vs1, isew, masked, golden...)               \
+  do {                                                                                \
+    T gat_golden[] = {golden};                                                        \
+    unsigned long gat_vlmax = current_vlmax();                                        \
+    unsigned long gat_n = min_vl(sizeof(gat_golden) / sizeof(T));                     \
+    asm volatile("vs1r.v v0, (%0)" ::"r"(chk_v0) : "memory");                         \
+    asm volatile("vse" #sew ".v " #vd ", (%0)" ::"r"(chk_got) : "memory");            \
+    asm volatile("vse" #isew ".v " #vs1 ", (%0)" ::"r"(chk_src2) : "memory");         \
+    printf("Checking the results of the test case %d:\n", casenum);                   \
+    for (unsigned long i = 0; i < gat_n; i++) {                                       \
+      int gat_active = !(masked) || chk_bit(chk_v0, i);                               \
+      int gat_out = chk_elem(chk_src2, i, isew) >= gat_vlmax;                         \
+      T exp = (gat_active && gat_out) ? (T)0 : gat_golden[i];                         \
+      if (((T *)chk_got)[i] != exp) {                                                 \
+        printf("Index %d FAILED. Got %x, expected %x.\n", i, ((T *)chk_got)[i], exp); \
         num_failed++;                                                                 \
         return;                                                                       \
       }                                                                               \
@@ -580,6 +648,14 @@ static inline uint32_t slide_reference(slide_op_t op, unsigned sew, unsigned lon
     const uint32_t scalar = 0;                                                                    \
     asm volatile("vand.vx "#register", "#register", %[A]" ::[A] "r"(scalar));                                       \
   } while(0)
+// Macro to set every element below vl to all ones
+#define VCLEAR_AT_ONE(register)                                                   \
+  do {                                                                            \
+    MEMORY_BARRIER;                                                               \
+    const uint32_t scalar = 0xffffffff;                                           \
+    asm volatile("vor.vx "#register", "#register", %[A]" ::[A] "r"(scalar));      \
+  } while(0)
+
 // Macro to initialize a vector with progressive values from a counter
 #define INIT_MEM_CNT(vec_name, size) \
   counter = 0;                          \

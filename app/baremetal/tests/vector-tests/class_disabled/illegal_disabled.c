@@ -47,6 +47,10 @@ void TEST_CASE1(void) {
   EXPECT_ILLEGAL(34, 0x3e21b0d7); // vslidedown.vi v1, v2, 3 (VSlideEnable)
   EXPECT_ILLEGAL(35, 0x3a25e0d7); // vslide1up.vx v1, v2, a1 (VSlideEnable)
   EXPECT_ILLEGAL(36, 0x3e25e0d7); // vslide1down.vx v1, v2, a1 (VSlideEnable)
+  EXPECT_ILLEGAL(37, 0x322180d7); // vrgather.vv v1, v2, v3 (VGatherEnable)
+  EXPECT_ILLEGAL(38, 0x3225c0d7); // vrgather.vx v1, v2, a1 (VGatherEnable)
+  EXPECT_ILLEGAL(39, 0x3221b0d7); // vrgather.vi v1, v2, 3 (VGatherEnable)
+  EXPECT_ILLEGAL(40, 0x3a2180d7); // vrgatherei16.vv v1, v2, v3 (VGatherEnable)
 }
 
 int main(void) {

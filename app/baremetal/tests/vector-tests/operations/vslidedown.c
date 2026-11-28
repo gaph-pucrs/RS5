@@ -12,7 +12,7 @@
 // offset across registers, offsets of 0, VLMAX, above VLMAX and of 2^31,
 // vl < VLMAX, fractional LMUL (0 above VLMAX in the source register),
 // masked, vd = vs2 and .vi with uimm = 31, checked at any VLEN up to VLMAX
-// by SLIDE_CMP.
+// by VGROUP_CMP.
 
 #include "vector_macros.h"
 
@@ -179,96 +179,96 @@ void TEST_CASE6() {
   unsigned long off;
 
   // SEW = 8, LMUL = 8: the offset is one register and 5 elements
-  SLIDE_PREP(m8, v8, v16);
+  VGROUP_PREP(m8, v8, v16);
   VSET(-1, e8, m8);
   off = current_vlenb() + 5;
   asm volatile("vslidedown.vx v8, v16, %[A]" ::[A] "r"(off));
-  SLIDE_CMP(18, SLIDE_DOWN, 8, m8, v8, off, 0, 0);
+  VGROUP_CMP(18, SLIDE_DOWN, 8, m8, v8, off, 0, 0);
 
   // SEW = 16, LMUL = 4, masked, vl = VLMAX - 3: two registers and 1 element
-  SLIDE_PREP(m4, v4, v12);
+  VGROUP_PREP(m4, v4, v12);
   VSET(-1, e16, m4);
   VSET(current_vl() - 3, e16, m4);
   off = current_vlenb() + 1;
   asm volatile("vslidedown.vx v4, v12, %[A], v0.t" ::[A] "r"(off));
-  SLIDE_CMP(19, SLIDE_DOWN, 16, m4, v4, off, 0, 1);
+  VGROUP_CMP(19, SLIDE_DOWN, 16, m4, v4, off, 0, 1);
 
   // SEW = 32, LMUL = 2: offset 0 copies vs2
-  SLIDE_PREP(m2, v2, v6);
+  VGROUP_PREP(m2, v2, v6);
   VSET(-1, e32, m2);
   off = 0;
   asm volatile("vslidedown.vx v2, v6, %[A]" ::[A] "r"(off));
-  SLIDE_CMP(20, SLIDE_DOWN, 32, m2, v2, off, 0, 0);
+  VGROUP_CMP(20, SLIDE_DOWN, 32, m2, v2, off, 0, 0);
 
   // Offset VLMAX: the body is 0
-  SLIDE_PREP(m2, v2, v6);
+  VGROUP_PREP(m2, v2, v6);
   VSET(-1, e32, m2);
   off = current_vl();
   asm volatile("vslidedown.vx v2, v6, %[A]" ::[A] "r"(off));
-  SLIDE_CMP(21, SLIDE_DOWN, 32, m2, v2, off, 0, 0);
+  VGROUP_CMP(21, SLIDE_DOWN, 32, m2, v2, off, 0, 0);
 
   // Offset above VLMAX
-  SLIDE_PREP(m4, v4, v12);
+  VGROUP_PREP(m4, v4, v12);
   VSET(-1, e16, m4);
   off = current_vl() + 7;
   asm volatile("vslidedown.vx v4, v12, %[A]" ::[A] "r"(off));
-  SLIDE_CMP(22, SLIDE_DOWN, 16, m4, v4, off, 0, 0);
+  VGROUP_CMP(22, SLIDE_DOWN, 16, m4, v4, off, 0, 0);
 
   // Offset 2^31: x[rs1] is unsigned
-  SLIDE_PREP(m1, v1, v2);
+  VGROUP_PREP(m1, v1, v2);
   VSET(-1, e8, m1);
   off = 0x80000000ul;
   asm volatile("vslidedown.vx v1, v2, %[A]" ::[A] "r"(off));
-  SLIDE_CMP(23, SLIDE_DOWN, 8, m1, v1, off, 0, 0);
+  VGROUP_CMP(23, SLIDE_DOWN, 8, m1, v1, off, 0, 0);
 
   // SEW = 8, LMUL = 1/2, .vi: the source elements at or above VLMAX are 0,
   // although the source register holds data there
-  SLIDE_PREP(mf2, v1, v2);
+  VGROUP_PREP(mf2, v1, v2);
   VSET(-1, e8, mf2);
   asm volatile("vslidedown.vi v1, v2, 3");
-  SLIDE_CMP(24, SLIDE_DOWN, 8, mf2, v1, 3, 0, 0);
+  VGROUP_CMP(24, SLIDE_DOWN, 8, mf2, v1, 3, 0, 0);
 
   // SEW = 8, LMUL = 1/4, masked
-  SLIDE_PREP(mf4, v1, v2);
+  VGROUP_PREP(mf4, v1, v2);
   VSET(-1, e8, mf4);
   off = 1;
   asm volatile("vslidedown.vx v1, v2, %[A], v0.t" ::[A] "r"(off));
-  SLIDE_CMP(25, SLIDE_DOWN, 8, mf4, v1, off, 0, 1);
+  VGROUP_CMP(25, SLIDE_DOWN, 8, mf4, v1, off, 0, 1);
 
   // vd = vs2, one register and 1 element
-  SLIDE_PREP(m4, v8, v8);
+  VGROUP_PREP(m4, v8, v8);
   VSET(-1, e32, m4);
   off = current_vlenb() / 4 + 1;
   asm volatile("vslidedown.vx v8, v8, %[A]" ::[A] "r"(off));
-  SLIDE_CMP(26, SLIDE_DOWN, 32, m4, v8, off, 0, 0);
+  VGROUP_CMP(26, SLIDE_DOWN, 32, m4, v8, off, 0, 0);
 
   // vd = vs2, offset 0
-  SLIDE_PREP(m2, v4, v4);
+  VGROUP_PREP(m2, v4, v4);
   VSET(-1, e16, m2);
   off = 0;
   asm volatile("vslidedown.vx v4, v4, %[A]" ::[A] "r"(off));
-  SLIDE_CMP(27, SLIDE_DOWN, 16, m2, v4, off, 0, 0);
+  VGROUP_CMP(27, SLIDE_DOWN, 16, m2, v4, off, 0, 0);
 
   // SEW = 16, LMUL = 8, .vi with uimm = 31
-  SLIDE_PREP(m8, v8, v16);
+  VGROUP_PREP(m8, v8, v16);
   VSET(-1, e16, m8);
   asm volatile("vslidedown.vi v8, v16, 31");
-  SLIDE_CMP(28, SLIDE_DOWN, 16, m8, v8, 31, 0, 0);
+  VGROUP_CMP(28, SLIDE_DOWN, 16, m8, v8, 31, 0, 0);
 
   // SEW = 32, LMUL = 8, masked: the offset is exactly three registers
-  SLIDE_PREP(m8, v16, v24);
+  VGROUP_PREP(m8, v16, v24);
   VSET(-1, e32, m8);
   off = 3 * (current_vlenb() / 4);
   asm volatile("vslidedown.vx v16, v24, %[A], v0.t" ::[A] "r"(off));
-  SLIDE_CMP(29, SLIDE_DOWN, 32, m8, v16, off, 0, 1);
+  VGROUP_CMP(29, SLIDE_DOWN, 32, m8, v16, off, 0, 1);
 
   // SEW = 8, LMUL = 4, masked, vl = VLMAX - 1: the last element of a register
-  SLIDE_PREP(m4, v8, v12);
+  VGROUP_PREP(m4, v8, v12);
   VSET(-1, e8, m4);
   VSET(current_vl() - 1, e8, m4);
   off = current_vlenb() - 1;
   asm volatile("vslidedown.vx v8, v12, %[A], v0.t" ::[A] "r"(off));
-  SLIDE_CMP(30, SLIDE_DOWN, 8, m4, v8, off, 0, 1);
+  VGROUP_CMP(30, SLIDE_DOWN, 8, m4, v8, off, 0, 1);
 }
 
 int main(void) {

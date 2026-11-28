@@ -12,6 +12,7 @@
 ./vector/vectorReductions.sv
 ./vector/vectorSlide.sv
 ./vector/vectorExtend.sv
+./vector/vectorPermute.sv
 ./vector/vectorDiv.sv
 ./vector/vectorMask.sv
 ./vector/vectorLane.sv

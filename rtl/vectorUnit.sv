@@ -29,6 +29,7 @@ module vectorUnit
     parameter bit           VRedSumEnable         = 1'b1,
     parameter bit           VMaskBitsEnable       = 1'b1,
     parameter bit           VSlideEnable          = 1'b1,
+    parameter bit           VGatherEnable         = 1'b1,
     parameter bit           VMultiCycleReductions = 1'b0
 )
 (
@@ -293,6 +294,32 @@ module vectorUnit
         return (dst > src) && ({1'b0, dst} < {1'b0, src} + {1'b0, src_regs});
     endfunction
 
+    /* The index group of vrgatherei16 has EEW = 16 and EMUL = 16/SEW*LMUL: */
+    /* 2*LMUL for SEW = 8 (reserved with LMUL = 8), LMUL for SEW = 16 and   */
+    /* LMUL/2 for SEW = 32, and one register when EMUL < 1                   */
+    logic [4:0] vs1_regs;
+    always_comb begin
+        vs1_regs = {1'b0, lmul_regs};
+        if (vctrl_i.gather_ei16) begin
+            unique case (vsew)
+                EW8: begin
+                    if (lmul_ge1)
+                        vs1_regs = {lmul_regs, 1'b0};
+                    else
+                        vs1_regs = 5'd1;
+                end
+                EW16:
+                    vs1_regs = {1'b0, lmul_regs};
+                default: begin
+                    if (lmul_regs > 4'd1)
+                        vs1_regs = {2'b0, lmul_regs[3:1]};
+                    else
+                        vs1_regs = 5'd1;
+                end
+            endcase
+        end
+    end
+
     logic vs1_is_vector;
     logic check_vd, check_vs2, check_vs1;
     logic arith_illegal;
@@ -310,7 +337,7 @@ module vectorUnit
         arith_illegal = 1'b0;
         if (check_vd  && misaligned(rd,  vd_regs))           arith_illegal = 1'b1;
         if (check_vs2 && misaligned(rs2, vs2_regs))          arith_illegal = 1'b1;
-        if (check_vs1 && misaligned(rs1, {1'b0, lmul_regs})) arith_illegal = 1'b1;
+        if (check_vs1 && misaligned(rs1, vs1_regs))          arith_illegal = 1'b1;
 
         if (vctrl_i.widening) begin
             if (vsew != EW8 && vsew != EW16)                 arith_illegal = 1'b1;
@@ -359,6 +386,14 @@ module vectorUnit
 
         /* vslideup and vslide1up cannot write over their source */
         if ((vctrl_i.slide_up || vctrl_i.slide1up) && groups_overlap(rd, {1'b0, lmul_regs}, rs2, {1'b0, lmul_regs}))
+                                                             arith_illegal = 1'b1;
+
+        /* The gathers cannot write over their sources */
+        if ((vctrl_i.gather_vector || vctrl_i.gather_scalar) && groups_overlap(rd, {1'b0, lmul_regs}, rs2, {1'b0, lmul_regs}))
+                                                             arith_illegal = 1'b1;
+        if (vctrl_i.gather_vector && groups_overlap(rd, {1'b0, lmul_regs}, rs1, vs1_regs))
+                                                             arith_illegal = 1'b1;
+        if (vctrl_i.gather_ei16 && vsew == EW8 && vlmul == LMUL_8)
                                                              arith_illegal = 1'b1;
     end
 
@@ -431,7 +466,10 @@ module vectorUnit
     logic slide_setup;
     logic slide_offset_valid;
 
-    assign hold_o = enable_i && (next_state == V_EXEC || hazard_detected == 1'b1 || slide_setup);
+    /* The gathers stay in V_IDLE while vectorPermute runs them */
+    logic gather_hold;
+
+    assign hold_o = enable_i && (next_state == V_EXEC || hazard_detected == 1'b1 || slide_setup || gather_hold);
 
     /* The instruction stays in execute while the bus is stalled: hold its last
      * cycle so it is not restarted; earlier cycles keep computing. Loads and
@@ -454,7 +492,7 @@ module vectorUnit
                 if ((
                     (op_vector && vctrl_i.starts_exec)
                 ||  (op_vload || op_vstore)
-                ) && !hazard_detected && !slide_setup)
+                ) && !hazard_detected && !slide_setup && !gather_hold)
                     next_state = V_EXEC;
                 else
                     next_state = V_IDLE;
@@ -792,9 +830,19 @@ module vectorUnit
     assign rs2_addr = src2_reg_offset + rs2;
     assign rd_addr  = cycle_count + rd;
 
+    /* vectorPermute takes over the register bank while it runs a gather */
+    logic             gather_active;
+    logic [4:0]       gather_vs1_addr, gather_vs2_addr, gather_vd_addr;
+    logic [VLENB-1:0] gather_write_enable;
+    logic [VLEN-1:0]  gather_result;
+    logic [VLEN-1:0]  gather_element;
+
     always_comb begin
         // VS1 Address
-        if (op_vstore) begin
+        if (gather_active) begin
+            vs1_addr = gather_vs1_addr;
+        end
+        else if (op_vstore) begin
             vs1_addr = rd_addr;
         end
         else if (VSlideEnable && vctrl_i.slide1) begin
@@ -811,7 +859,10 @@ module vectorUnit
         end
 
         // VS2 Address
-        if (vctrl_i.accumulate) begin
+        if (gather_active) begin
+            vs2_addr = gather_vs2_addr;
+        end
+        else if (vctrl_i.accumulate) begin
             if (!hold) begin
                 if (vctrl_i.multiplies_vd)
                     vs2_addr = rd_addr;
@@ -942,6 +993,25 @@ module vectorUnit
         end
     end
 
+    /* A gather starts with no write of the instruction before pending, */
+    /* and the vector unit does not write while it runs                  */
+    logic [VLENB-1:0] regbank_enable;
+    logic [4:0]       regbank_vd_addr;
+    logic [VLEN-1:0]  regbank_result;
+
+    always_comb begin
+        if (gather_active) begin
+            regbank_enable  = gather_write_enable;
+            regbank_vd_addr = gather_vd_addr;
+            regbank_result  = gather_result;
+        end
+        else begin
+            regbank_enable  = write_enable;
+            regbank_vd_addr = vd_addr_r;
+            regbank_result  = result;
+        end
+    end
+
     vectorRegbank #(
         .Environment (Environment),
         .VLEN        (VLEN),
@@ -951,9 +1021,9 @@ module vectorUnit
         .reset_n  (reset_n),
         .vs1_addr (vs1_addr),
         .vs2_addr (vs2_addr),
-        .enable   (write_enable),
-        .vd_addr  (vd_addr_r),
-        .result   (result),
+        .enable   (regbank_enable),
+        .vd_addr  (regbank_vd_addr),
+        .result   (regbank_result),
         .v0_mask  (v0_mask),
         .vs1_data (vs1_data),
         .vs2_data (vs2_data)
@@ -1081,6 +1151,10 @@ module vectorUnit
             else if (VSlideEnable && op_vector && (vctrl_i.slide1 || vctrl_i.slide_rs1_offset)) begin
                 second_operand <= vs1_data;
             end
+            /* vrgather.vx and .vi run as vmv.v.x with the gathered element */
+            else if (VGatherEnable && op_vector && vctrl_i.gather_scalar) begin
+                second_operand <= gather_element;
+            end
             else begin
                 unique case (opCat)
                     OPIVX, OPFVF, OPMVX: second_operand <= scalar_replicated;
@@ -1089,6 +1163,56 @@ module vectorUnit
                 endcase
             end
         end
+    end
+
+//////////////////////////////////////////////////////////////////////////////
+// Gathers
+//////////////////////////////////////////////////////////////////////////////
+
+    if (VGatherEnable) begin : v_gather_gen_on
+        vectorPermute #(
+            .VLEN (VLEN)
+        ) vectorPermute1 (
+            .clk                  (clk),
+            .reset_n              (reset_n),
+            .stall                (stall),
+            .enable_i             (op_vector),
+            .gather_vector_i      (vctrl_i.gather_vector),
+            .gather_ei16_i        (vctrl_i.gather_ei16),
+            .gather_scalar_i      (vctrl_i.gather_scalar),
+            .opCat                (opCat),
+            .rd                   (rd),
+            .rs1                  (rs1),
+            .rs2                  (rs2),
+            .vm                   (vm),
+            .op1_scalar_i         (op1_scalar_i),
+            .vsew                 (vsew),
+            .vlmul                (vlmul),
+            .vl                   (vl),
+            .v0_mask              (v0_mask),
+            .unit_idle_i          (state == V_IDLE),
+            .unit_free_i          (write_enable == '0),
+            .hold_o               (gather_hold),
+            .element_replicated_o (gather_element),
+            .active_o             (gather_active),
+            .vs1_addr_o           (gather_vs1_addr),
+            .vs2_addr_o           (gather_vs2_addr),
+            .vs1_data_i           (vs1_data),
+            .vs2_data_i           (vs2_data),
+            .write_enable_o       (gather_write_enable),
+            .vd_addr_o            (gather_vd_addr),
+            .result_o             (gather_result)
+        );
+    end
+    else begin : v_gather_gen_off
+        assign gather_hold         = 1'b0;
+        assign gather_element      = '0;
+        assign gather_active       = 1'b0;
+        assign gather_vs1_addr     = '0;
+        assign gather_vs2_addr     = '0;
+        assign gather_write_enable = '0;
+        assign gather_vd_addr      = '0;
+        assign gather_result       = '0;
     end
 
 //////////////////////////////////////////////////////////////////////////////

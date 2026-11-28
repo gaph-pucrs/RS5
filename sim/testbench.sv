@@ -67,6 +67,7 @@ module testbench
     parameter  bit           VRedSumEnable         = 1'b1;
     parameter  bit           VMaskBitsEnable       = 1'b1;
     parameter  bit           VSlideEnable          = 1'b1;
+    parameter  bit           VGatherEnable         = 1'b1;
     parameter  bit           VMultiCycleReductions = 1'b0;
 
     parameter  int           BUS_WIDTH       = 32;
@@ -188,6 +189,7 @@ module testbench
         .VRedSumEnable         (VRedSumEnable        ),
         .VMaskBitsEnable       (VMaskBitsEnable      ),
         .VSlideEnable          (VSlideEnable         ),
+        .VGatherEnable         (VGatherEnable        ),
         .VMultiCycleReductions (VMultiCycleReductions)
     ) dut (
         .clk                    (clk),

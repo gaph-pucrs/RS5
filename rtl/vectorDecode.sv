@@ -32,7 +32,8 @@ module vectorDecode
     parameter bit           VRedMinMaxEnable = 1'b1,
     parameter bit           VRedSumEnable    = 1'b1,
     parameter bit           VMaskBitsEnable  = 1'b1,
-    parameter bit           VSlideEnable     = 1'b1
+    parameter bit           VSlideEnable     = 1'b1,
+    parameter bit           VGatherEnable    = 1'b1
 )
 (
     /* The opcode (bits 6:0) is decoded by the decode stage, into instruction_operation_i */
@@ -95,6 +96,7 @@ module vectorDecode
             VCPOP, VFIRST, VIOTA, VID:              return VMaskBitsEnable;
             VSLIDEUP, VSLIDEDOWN,
             VSLIDE1UP, VSLIDE1DOWN:                 return VSlideEnable;
+            VRGATHER, VRGATHEREI16:                 return VGatherEnable;
             default:                                return 1'b1;
         endcase
     endfunction
@@ -166,8 +168,9 @@ module vectorDecode
             6'b001001:     opi = '{VAND,   F_VXI};
             6'b001010:     opi = '{VOR,    F_VXI};
             6'b001011:     opi = '{VXOR,   F_VXI};
-            /* The .vv form of 001110 is vrgatherei16, not implemented yet */
-            6'b001110:     opi = '{VSLIDEUP,   F_XI};
+            6'b001100:     opi = '{VRGATHER,   F_VXI};
+            /* The .vv form of 001110 is vrgatherei16 */
+            6'b001110:     opi = '{(form == F_V) ? VRGATHEREI16 : VSLIDEUP, F_VXI};
             6'b001111:     opi = '{VSLIDEDOWN, F_XI};
             /* vadc and vsbc only exist with vm = 0 (v0 is the carry/borrow) */
             6'b010000:     opi = '{!vm ? VADC : VNOP, F_VXI};
@@ -422,13 +425,17 @@ module vectorDecode
     iTypeVector_e op;
     assign op = vector_operation_o;
 
+    logic gather_vector;
+    assign gather_vector = (op == VRGATHER && opCat == OPIVV) || (op == VRGATHEREI16);
+
     always_comb begin
         vector_ctrl_o = '0;
 
         vector_ctrl_o.load                = (op == VLD);
         vector_ctrl_o.store               = (op == VST);
         vector_ctrl_o.vset                = (op inside {VSETVL, VSETVLI, VSETIVLI});
-        vector_ctrl_o.starts_exec         = !(op inside {VNOP, VSETVL, VSETVLI, VSETIVLI});
+        /* vrgather.vv and vrgatherei16.vv do not enter V_EXEC */
+        vector_ctrl_o.starts_exec         = !(op inside {VNOP, VSETVL, VSETVLI, VSETIVLI}) && !gather_vector;
         vector_ctrl_o.arith_checked       = !(op inside {VNOP, VSETVL, VSETVLI, VSETIVLI, VMVR, VMVXS, VMVSX, VLD, VST});
         vector_ctrl_o.vmv                 = (op == VMV);
         vector_ctrl_o.vmvr                = (op == VMVR);
@@ -456,6 +463,9 @@ module vectorDecode
         vector_ctrl_o.slide1up            = (op == VSLIDE1UP);
         vector_ctrl_o.slide_rs1_offset    = (op inside {VSLIDEUP, VSLIDEDOWN});
         vector_ctrl_o.slide_up            = (op == VSLIDEUP);
+        vector_ctrl_o.gather_vector       = gather_vector;
+        vector_ctrl_o.gather_ei16         = (op == VRGATHEREI16);
+        vector_ctrl_o.gather_scalar       = (op == VRGATHER && opCat != OPIVV);
         vector_ctrl_o.shift               = (op inside {VSRL, VSLL, VSRA, VNSRL, VNSRA});
 
         /* The adder computes a - b as a + ~b + 1. The magnitude compares and */
@@ -497,7 +507,7 @@ module vectorDecode
             VREDXOR, VREDSUM, VREDMIN, VREDMINU, VREDMAX, VREDMAXU,
             VREDAND, VREDOR, VWREDSUMU, VWREDSUM:
                 vector_ctrl_o.alu_res = ALU_RES_RED;
-            VMV, VMVSX:
+            VMV, VMVSX, VRGATHER:
                 vector_ctrl_o.alu_res = ALU_RES_SECOND;
             VMVR, VZEXT, VSEXT:
                 vector_ctrl_o.alu_res = ALU_RES_FIRST;

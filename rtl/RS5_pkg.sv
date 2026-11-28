@@ -366,6 +366,12 @@ package RS5_pkg;
         // registered in an extra V_IDLE cycle before V_EXEC
         logic        slide_rs1_offset;     // vslideup, vslidedown
         logic        slide_up;             // vslideup
+        // vrgather.vv and vrgatherei16.vv run in vectorPermute, one element
+        // per cycle, without V_EXEC; vrgather.vx and .vi fetch one element
+        // there and then run as vmv.v.x with it
+        logic        gather_vector;        // vrgather.vv, vrgatherei16.vv
+        logic        gather_ei16;          // vrgatherei16.vv
+        logic        gather_scalar;        // vrgather.vx, vrgather.vi
         // The immediate is unsigned (shifts)
         logic        shift;
         // Datapath

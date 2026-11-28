@@ -114,6 +114,7 @@ puts "++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
 								../rtl/vector/vectorLane.sv				\
 								../rtl/vector/vectorSlide.sv			\
 								../rtl/vector/vectorExtend.sv			\
+								../rtl/vector/vectorPermute.sv			\
 								../rtl/vector/vectorDiv.sv				\
 								../rtl/vector/vectorMask.sv				\
 								../rtl/vector/vectorReductionTree.sv 	\

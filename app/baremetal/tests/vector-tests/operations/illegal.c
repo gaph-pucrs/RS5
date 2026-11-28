@@ -333,6 +333,23 @@ void TEST_CASE2(void) {
   EXPECT_ILLEGAL(281, 0x3e70b257); // vslidedown.vi v4, v7, 1 (vs2 not aligned to LMUL)
   EXPECT_ILLEGAL(282, 0x3825c057); // vslideup.vx v0, v2, a1, v0.t (vd = v0, masked)
   EXPECT_ILLEGAL(283, 0x3e2180d7); // OPIVV funct6 001111 (vslidedown has no .vv form)
+
+  // Gathers, at SEW = 8 and LMUL = 2: vd cannot overlap vs2 or vs1, and the
+  // index group of vrgatherei16 has EEW = 16 and EMUL = 2*LMUL
+  EXPECT_LEGAL(284, 0x32640257); // vrgather.vv v4, v6, v8
+  EXPECT_ILLEGAL(285, 0x32440257); // vrgather.vv v4, v4, v8 (vd over vs2)
+  EXPECT_ILLEGAL(286, 0x32620257); // vrgather.vv v4, v6, v4 (vd over vs1)
+  EXPECT_ILLEGAL(287, 0x32628257); // vrgather.vv v4, v6, v5 (vs1 not aligned to LMUL)
+  EXPECT_LEGAL(288, 0x3265c257); // vrgather.vx v4, v6, a1
+  EXPECT_ILLEGAL(289, 0x3265c357); // vrgather.vx v6, v6, a1 (vd over vs2)
+  EXPECT_LEGAL(290, 0x306fb257); // vrgather.vi v4, v6, 31, v0.t
+  EXPECT_ILLEGAL(291, 0x3261b357); // vrgather.vi v6, v6, 3 (vd over vs2)
+  EXPECT_ILLEGAL(292, 0x30220057); // vrgather.vv v0, v2, v4, v0.t (vd = v0, masked)
+  EXPECT_LEGAL(293, 0x3a860257); // vrgatherei16.vv v4, v8, v12
+  EXPECT_ILLEGAL(294, 0x3a220357); // vrgatherei16.vv v6, v2, v4 (vd over the index group v4-v7)
+  EXPECT_ILLEGAL(295, 0x3a830257); // vrgatherei16.vv v4, v8, v6 (vs1 not aligned to EMUL = 4)
+  VSET(16, e8, m8);
+  EXPECT_ILLEGAL(296, 0x3b0c0457); // vrgatherei16.vv v8, v16, v24 (EMUL = 16)
 }
 
 int main(void) {

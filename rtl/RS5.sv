@@ -57,6 +57,7 @@ module RS5
     parameter bit           VRedSumEnable         = 1'b1,
     parameter bit           VMaskBitsEnable       = 1'b1,
     parameter bit           VSlideEnable          = 1'b1,
+    parameter bit           VGatherEnable         = 1'b1,
     parameter bit           VMultiCycleReductions = 1'b0
 )
 (
@@ -219,7 +220,8 @@ module RS5
         .VRedMinMaxEnable (VRedMinMaxEnable),
         .VRedSumEnable    (VRedSumEnable   ),
         .VMaskBitsEnable  (VMaskBitsEnable ),
-        .VSlideEnable     (VSlideEnable    )
+        .VSlideEnable     (VSlideEnable    ),
+        .VGatherEnable    (VGatherEnable   )
     ) decoder1 (
         .clk                        (clk                          ),
         .reset_n                    (reset_n                      ),
@@ -353,6 +355,7 @@ module RS5
         .VRedSumEnable         (VRedSumEnable        ),
         .VMaskBitsEnable       (VMaskBitsEnable      ),
         .VSlideEnable          (VSlideEnable         ),
+        .VGatherEnable         (VGatherEnable        ),
         .VMultiCycleReductions (VMultiCycleReductions)
     ) execute1 (
         .clk                     (clk                          ),

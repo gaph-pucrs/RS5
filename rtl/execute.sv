@@ -51,6 +51,7 @@ module execute
     parameter bit           VRedSumEnable         = 1'b1,
     parameter bit           VMaskBitsEnable       = 1'b1,
     parameter bit           VSlideEnable          = 1'b1,
+    parameter bit           VGatherEnable         = 1'b1,
     parameter bit           VMultiCycleReductions = 1'b0
 )
 (
@@ -607,6 +608,7 @@ module execute
             .VRedSumEnable         (VRedSumEnable        ),
             .VMaskBitsEnable       (VMaskBitsEnable      ),
             .VSlideEnable          (VSlideEnable         ),
+            .VGatherEnable         (VGatherEnable        ),
             .VMultiCycleReductions (VMultiCycleReductions)
         ) vector (
             .clk                    (clk),
