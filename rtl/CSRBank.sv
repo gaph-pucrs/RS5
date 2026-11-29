@@ -931,13 +931,32 @@ module CSRBank
         end
 
         if (VEnable) begin : gen_vcounter_on
+            /* Vector instructions that are not loads or stores, counted by */
+            /* datapath: the adder (25), the multiplier (26), the divider   */
+            /* (27) and the others (28). Fixed point counts with its        */
+            /* datapath: saturating and averaging add/sub on the adder,     */
+            /* vsmul on the multiplier, the scaling shifts with the others  */
+            logic vector_arith;
+            logic vop_add_sub, vop_mul_mac, vop_div_rem;
+
+            assign vector_arith = !hold && ctrl_i.is_vector && !ctrl_i.is_vector_mem;
+            assign vop_add_sub  = ctrl_i.vector_op inside {VADD, VSUB, VRSUB,
+                                                           VWADDU, VWADD, VWSUBU, VWSUB, VWADDU_W, VWADD_W, VWSUBU_W, VWSUB_W,
+                                                           VADC, VMADC, VSBC, VMSBC,
+                                                           VSADDU, VSADD, VSSUBU, VSSUB, VAADDU, VAADD, VASUBU, VASUB};
+            assign vop_mul_mac  = ctrl_i.vector_op inside {VMUL, VMULH, VMULHU, VMULHSU, VWMUL, VWMULU, VWMULSU,
+                                                           VMACC, VNMSAC, VMADD, VNMSUB,
+                                                           VWMACCU, VWMACC, VWMACCSU, VWMACCUS,
+                                                           VSMUL};
+            assign vop_div_rem  = ctrl_i.vector_op inside {VDIV, VDIVU, VREM, VREMU};
+
             always_ff @(posedge clk or negedge reset_n) begin
                 if (!reset_n)
                     cntr_vadd_sub <= '0;
                 else if (sys_reset)
                     cntr_vadd_sub <= '0;
                 else begin
-                    if (!mcountinhibit[25] && (!hold && (ctrl_i.is_vector && !ctrl_i.is_vector_mem) && ctrl_i.vector_op inside {VADD, VSUB, VRSUB}))
+                    if (!mcountinhibit[25] && vector_arith && vop_add_sub)
                         cntr_vadd_sub <= cntr_vadd_sub + 1'b1;
 
                     if (write_enable_i && address_i == MHPMCOUNTER25)
@@ -951,9 +970,7 @@ module CSRBank
                 else if (sys_reset)
                     cntr_vmul_mac <= '0;
                 else begin
-                    if (!mcountinhibit[26] && 
-                    (!hold && (ctrl_i.is_vector && !ctrl_i.is_vector_mem) && 
-                    ctrl_i.vector_op inside {VMUL, VMULH, VMULHU, VMULHSU, VWMUL, VWMULU, VWMULSU, VMACC, VNMSAC, VMADD, VNMSUB}))
+                    if (!mcountinhibit[26] && vector_arith && vop_mul_mac)
                         cntr_vmul_mac <= cntr_vmul_mac + 1'b1;
 
                     if (write_enable_i && address_i == MHPMCOUNTER26)
@@ -967,7 +984,7 @@ module CSRBank
                 else if (sys_reset)
                     cntr_vdiv_rem <= '0;
                 else begin
-                    if (!mcountinhibit[27] && (!hold && (ctrl_i.is_vector && !ctrl_i.is_vector_mem) && ctrl_i.vector_op inside {VDIV, VDIVU, VREM, VREMU}))
+                    if (!mcountinhibit[27] && vector_arith && vop_div_rem)
                         cntr_vdiv_rem <= cntr_vdiv_rem + 1'b1;
 
                     if (write_enable_i && address_i == MHPMCOUNTER27)
@@ -981,7 +998,7 @@ module CSRBank
                 else if (sys_reset)
                     cntr_vothers <= '0;
                 else begin
-                    if (!mcountinhibit[28] && (!hold && (ctrl_i.is_vector && !ctrl_i.is_vector_mem) && !(ctrl_i.vector_op inside {VADD, VSUB, VRSUB, VMACC, VNMSAC, VMADD, VNMSUB, VMUL, VMULH, VMULHU, VMULHSU, VWMUL, VWMULU, VWMULSU, VDIV, VDIVU, VREM, VREMU})))
+                    if (!mcountinhibit[28] && vector_arith && !(vop_add_sub || vop_mul_mac || vop_div_rem))
                         cntr_vothers <= cntr_vothers + 1'b1;
 
                     if (write_enable_i && address_i == MHPMCOUNTER28)
