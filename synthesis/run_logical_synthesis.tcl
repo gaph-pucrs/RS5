@@ -1,6 +1,10 @@
 set OUT_FILES ./results
 
 #genus -f run_logical_synthesis.tcl -execute "set TOP_MODULE vectorUnit" -execute "set VLEN 256" -execute "set LLEN 32" -execute "set BUS_WIDTH 32"
+#genus -f run_logical_synthesis.tcl -execute "set PERIOD 1.0" -execute "set PARAMS {{VDivEnable 0} {VSlideEnable 0}}"
+# PERIOD is the clock period in ns, PARAMS a list of {parameter value} pairs
+# added to the elaboration, VEnable the vector unit of RS5 (top RS5 only) and
+# ROOT the repository, where rtl/ and RingBuffer/ are
 
 ###############################################################################
 # Setup
@@ -10,6 +14,10 @@ if {![info exists TOP_MODULE]} {set TOP_MODULE RS5}
 if {![info exists VLEN]} {set VLEN 64}
 if {![info exists LLEN]} {set LLEN 32}
 if {![info exists BUS_WIDTH]} {set BUS_WIDTH 32}
+if {![info exists VEnable]} {set VEnable 1}
+if {![info exists PERIOD]} {set PERIOD 2}
+if {![info exists PARAMS]} {set PARAMS {}}
+if {![info exists ROOT]} {set ROOT ..}
 
 ###############################################################################
 # Custom FLOW
@@ -94,41 +102,43 @@ puts "++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
 					 ${TECH_PATH}/lef/tcbn28hpcplusbwp30p140_110a/lef/tcbn28hpcplusbwp30p140.lef \
 					/home/williannunes/RS5/synthesis/gen_regblock/ts6n28hpcphvta32x64m2fwbso_200b/LEF/ts6n28hpcphvta32x64m2fwbso_200b.lef"
 
-	read_hdl -define SYNTH -sv "../rtl/RS5_pkg.sv						\
-								../rtl/aes/riscv_crypto_sbox_aes_out.sv \
-								../rtl/aes/riscv_crypto_sbox_aes_top.sv \
-								../rtl/aes/riscv_crypto_sbox_inv_mid.sv \
-								../rtl/aes/riscv_crypto_aes_fwd_sbox.sv \
-								../rtl/aes_unit.sv 						\
-								../RingBuffer/rtl/RingBuffer.sv 		\
-								../rtl/amo.sv 							\
-								../rtl/CSRBank.sv 						\
-								../rtl/decode.sv 						\
-								../rtl/vectorDecode.sv					\
-								../rtl/decompresser.sv 					\
-								../rtl/div.sv 							\
-								../rtl/mul.sv 							\
-								../rtl/mulNbits.sv						\
-								../rtl/vector/vectorRegbank.sv  		\
-								../rtl/vector/vectorCSRs.sv				\
-								../rtl/vector/vectorLane.sv				\
-								../rtl/vector/vectorSlide.sv			\
-								../rtl/vector/vectorExtend.sv			\
-								../rtl/vector/vectorPermute.sv			\
-								../rtl/vector/vectorDiv.sv				\
-								../rtl/vector/vectorMask.sv				\
-								../rtl/vector/vectorReductionTree.sv 	\
-								../rtl/vector/vectorReductions.sv		\
-								../rtl/vector/vectorALU.sv				\
-								../rtl/vector/vectorLSU.sv				\
-								../rtl/vectorUnit.sv					\
-								../rtl/execute.sv 						\
-								../rtl/fetch.sv 						\
-								../rtl/lrsc.sv 							\
-								../rtl/mmu.sv 							\
-								../rtl/regbank.sv 						\
-								../rtl/retire.sv 						\
-								../rtl/RS5.sv"
+	read_hdl -define SYNTH -sv "${ROOT}/rtl/RS5_pkg.sv						\
+								${ROOT}/rtl/aes/riscv_crypto_sbox_aes_out.sv \
+								${ROOT}/rtl/aes/riscv_crypto_sbox_aes_top.sv \
+								${ROOT}/rtl/aes/riscv_crypto_sbox_inv_mid.sv \
+								${ROOT}/rtl/aes/riscv_crypto_aes_fwd_sbox.sv \
+								${ROOT}/rtl/aes_unit.sv 						\
+								${ROOT}/RingBuffer/rtl/RingBuffer.sv 		\
+								${ROOT}/rtl/amo.sv 							\
+								${ROOT}/rtl/CSRBank.sv 						\
+								${ROOT}/rtl/decode.sv 						\
+								${ROOT}/rtl/vectorDecode.sv					\
+								${ROOT}/rtl/decompresser.sv 					\
+								${ROOT}/rtl/div.sv 							\
+								${ROOT}/rtl/mul.sv 							\
+								${ROOT}/rtl/mulNbits.sv						\
+								${ROOT}/rtl/vector/vectorRegbank.sv  		\
+								${ROOT}/rtl/vector/vectorCSRs.sv				\
+								${ROOT}/rtl/vector/vectorLane.sv				\
+								${ROOT}/rtl/vector/vectorSlide.sv			\
+								${ROOT}/rtl/vector/vectorExtend.sv			\
+								${ROOT}/rtl/vector/vectorPermute.sv			\
+								${ROOT}/rtl/vector/vectorDiv.sv				\
+								${ROOT}/rtl/vector/vectorMask.sv				\
+								${ROOT}/rtl/vector/vectorReductionTree.sv 	\
+								${ROOT}/rtl/vector/vectorReductions.sv		\
+								${ROOT}/rtl/vector/vectorALU.sv				\
+								${ROOT}/rtl/vector/vectorLSU.sv				\
+								${ROOT}/rtl/vectorUnit.sv					\
+								${ROOT}/rtl/execute.sv 						\
+								${ROOT}/rtl/fetch.sv 						\
+								${ROOT}/rtl/lrsc.sv 							\
+								${ROOT}/rtl/mmu.sv 							\
+								${ROOT}/rtl/regbank.sv 						\
+								${ROOT}/rtl/retire.sv 						\
+								${ROOT}/rtl/sha2_unit.sv 					\
+								${ROOT}/rtl/xkyber.sv 						\
+								${ROOT}/rtl/RS5.sv"
 }
 
 
@@ -137,7 +147,10 @@ puts "++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
 puts "Elaboration"
 puts "++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
 
-	elaborate ${TOP_MODULE} -parameters [list [list VLEN $VLEN] [list LLEN $LLEN] [list BUS_WIDTH $BUS_WIDTH]]
+	set params [list [list VLEN $VLEN] [list LLEN $LLEN] [list BUS_WIDTH $BUS_WIDTH]]
+	if {$TOP_MODULE == "RS5"} {lappend params [list VEnable $VEnable]}
+	foreach param $PARAMS {lappend params $param}
+	elaborate ${TOP_MODULE} -parameters $params
 
 	# Applying the constraints
 	init_design

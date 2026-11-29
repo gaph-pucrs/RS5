@@ -7,8 +7,9 @@ set sdc_version 1.5
 set_load_unit -femtofarads
 set_time_unit -nanoseconds
 
-### Creating the clock of 500 MHz
-set period_clock 2;
+### Creating the clock, of 500 MHz unless run_logical_synthesis.tcl sets PERIOD (ns)
+if {![info exists PERIOD]} {set PERIOD 2}
+set period_clock $PERIOD;
 create_clock -name {clk} -period $period_clock [get_ports {clk}]
 
 ### Ignoring the time analysis for the Reset
