@@ -161,7 +161,7 @@ module vectorMask
         unique case (vsew)
             EW8:
                 for (int i = 0; i < PartBits; i++)
-                    result_count[(8*i)+:8]   = element_count[i][7:0];
+                    result_count[(8*i)+:8]   = 8'(element_count[i]);
             EW16:
                 for (int i = 0; i < PartBits/2; i++)
                     result_count[(16*i)+:16] = 16'(element_count[i]);
