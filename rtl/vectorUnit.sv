@@ -475,7 +475,7 @@ module vectorUnit
     logic [4:0] mem_data_regs;
     logic [6:0] mem_segment_regs;
     logic [2:0] field_count;
-    logic [4:0] field_reg_base;
+    logic [4:0] field_rd, field_rd_r;
 
     assign mem_segment         = VSegmentEnable && (vctrl_i.load || vctrl_i.store) && !vctrl_i.mem_whole_reg
                               && (vctrl_i.mem_nf != '0);
@@ -495,7 +495,10 @@ module vectorUnit
             mem_segment_regs = 7'(mem_data_regs);
     end
 
-    assign field_reg_base = 5'(field_count) * mem_data_regs;
+    /* The first register of the field: rd for field 0, and for the     */
+    /* others rd + field_count*mem_data_regs, added up in field_rd_r as */
+    /* the fields go by, so that no sum is on the register addresses    */
+    assign field_rd = (field_count == '0) ? rd : field_rd_r;
 
     /* Segments: EMUL*NFIELDS at most 8 and the last field below v32; an   */
     /* indexed segment load cannot write over its offsets.                */
@@ -588,11 +591,12 @@ module vectorUnit
     /* them                                                               */
     logic gather_hold;
 
-    /* A segment access goes back to V_IDLE after each field but the last */
-    logic segment_field_done;
-    assign segment_field_done = (state == V_EXEC) && (next_state == V_IDLE) && segment_more_fields;
+    /* A segment access goes back to V_IDLE after each field but the last, */
+    /* so it holds the pipeline through V_EXEC whatever next_state is      */
+    logic segment_field_hold;
+    assign segment_field_hold = (state == V_EXEC) && segment_more_fields;
 
-    assign hold_o = enable_i && (next_state == V_EXEC || hazard_detected == 1'b1 || slide_setup || gather_hold || segment_field_done);
+    assign hold_o = enable_i && (next_state == V_EXEC || hazard_detected == 1'b1 || slide_setup || gather_hold || segment_field_hold);
 
     /* Fault-only-first: an access fault on an element other than 0 is not */
     /* a trap; vl is trimmed to the lowest such element when the           */
@@ -634,6 +638,13 @@ module vectorUnit
             else
                 field_count <= '0;
         end
+    end
+
+    always_ff @(posedge clk or negedge reset_n) begin
+        if (!reset_n)
+            field_rd_r <= '0;
+        else if (!should_stall && !hold && state == V_EXEC && next_state == V_IDLE && segment_more_fields)
+            field_rd_r <= field_rd + mem_data_regs;
     end
 
     /* The instruction stays in execute while the bus is stalled: hold its last
@@ -1006,7 +1017,7 @@ module vectorUnit
 
     assign rs1_addr = src_reg_offset + rs1;
     assign rs2_addr = src2_reg_offset + rs2;
-    assign rd_addr  = cycle_count + rd + field_reg_base;
+    assign rd_addr  = cycle_count + field_rd;
 
     /* vectorPermute takes over the register bank while it runs a gather */
     logic             gather_active;
@@ -1022,7 +1033,7 @@ module vectorUnit
         end
         /* Wider offsets: one register of data for 2 or 4 passes */
         else if (op_vstore && mem_index_wider) begin
-            vs1_addr = rd + field_reg_base + 5'(cycle_count >> mem_slice_shift);
+            vs1_addr = field_rd + 5'(cycle_count >> mem_slice_shift);
         end
         else if (op_vstore) begin
             vs1_addr = rd_addr;
@@ -1091,9 +1102,9 @@ module vectorUnit
                 vd_addr <= rd + (cycle_count_vd >> 1);
             /* Indexed with wider offsets: 2 or 4 passes per destination register */
             else if (mem_index_wider)
-                vd_addr <= rd + field_reg_base + 5'(cycle_count_vd >> mem_slice_shift);
+                vd_addr <= field_rd + 5'(cycle_count_vd >> mem_slice_shift);
             else
-                vd_addr <= rd + field_reg_base + cycle_count_vd;
+                vd_addr <= field_rd + cycle_count_vd;
             vd_addr_r <= vd_addr;
         end
     end
