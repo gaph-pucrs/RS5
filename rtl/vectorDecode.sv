@@ -109,13 +109,10 @@ module vectorDecode
 
     ////////////////////////////////////////////////////////////////////////
     // Forms. As in the opcode tables of the spec, each funct6 only exists
-    // in some of the forms V (.vv, .vs), X (.vx) and I (.vi)
+    // in some of the forms V (.vv, .vs), X (.vx) and I (.vi). Each table
+    // gives the operation of a funct6 and the mask of its forms, and the
+    // operation is VNOP when the form of the instruction is not in the mask
     ////////////////////////////////////////////////////////////////////////
-
-    typedef struct packed {
-        iTypeVector_e op;
-        vForms_e      forms;
-    } funct6_decode_t;
 
     /* The form of this instruction */
     vForms_e form;
@@ -161,63 +158,74 @@ module vectorDecode
             vsmul_vmvr = VNOP;
     end
 
-    funct6_decode_t opi;
+    /* funct6 010111: vmerge with vm = 0, vmv.v.* with vm = 1 and vs2 = 0 */
+    iTypeVector_e vmerge_vmv;
+    always_comb begin
+        if (!vm)
+            vmerge_vmv = VMERGE;
+        else if (vs2 == '0)
+            vmerge_vmv = VMV;
+        else
+            vmerge_vmv = VNOP;
+    end
+
+    vForms_e      opi_forms;
+    iTypeVector_e opi_op;
     always_comb begin
         unique case (funct6) inside
-            6'b000000:     opi = '{VADD,   F_VXI};
-            6'b000010:     opi = '{VSUB,   F_VX};
-            6'b000011:     opi = '{VRSUB,  F_XI};
-            6'b000100:     opi = '{VMINU,  F_VX};
-            6'b000101:     opi = '{VMIN,   F_VX};
-            6'b000110:     opi = '{VMAXU,  F_VX};
-            6'b000111:     opi = '{VMAX,   F_VX};
-            6'b001001:     opi = '{VAND,   F_VXI};
-            6'b001010:     opi = '{VOR,    F_VXI};
-            6'b001011:     opi = '{VXOR,   F_VXI};
-            6'b001100:     opi = '{VRGATHER,   F_VXI};
+            6'b000000:     begin opi_forms = F_VXI;  opi_op = VADD;       end
+            6'b000010:     begin opi_forms = F_VX;   opi_op = VSUB;       end
+            6'b000011:     begin opi_forms = F_XI;   opi_op = VRSUB;      end
+            6'b000100:     begin opi_forms = F_VX;   opi_op = VMINU;      end
+            6'b000101:     begin opi_forms = F_VX;   opi_op = VMIN;       end
+            6'b000110:     begin opi_forms = F_VX;   opi_op = VMAXU;      end
+            6'b000111:     begin opi_forms = F_VX;   opi_op = VMAX;       end
+            6'b001001:     begin opi_forms = F_VXI;  opi_op = VAND;       end
+            6'b001010:     begin opi_forms = F_VXI;  opi_op = VOR;        end
+            6'b001011:     begin opi_forms = F_VXI;  opi_op = VXOR;       end
+            6'b001100:     begin opi_forms = F_VXI;  opi_op = VRGATHER;   end
             /* The .vv form of 001110 is vrgatherei16 */
-            6'b001110:     opi = '{(form == F_V) ? VRGATHEREI16 : VSLIDEUP, F_VXI};
-            6'b001111:     opi = '{VSLIDEDOWN, F_XI};
+            6'b001110:     begin opi_forms = F_VXI;  opi_op = (form == F_V) ? VRGATHEREI16 : VSLIDEUP; end
+            6'b001111:     begin opi_forms = F_XI;   opi_op = VSLIDEDOWN; end
             /* vadc and vsbc only exist with vm = 0 (v0 is the carry/borrow) */
-            6'b010000:     opi = '{!vm ? VADC : VNOP, F_VXI};
+            6'b010000:     begin opi_forms = F_VXI;  opi_op = !vm ? VADC : VNOP; end
             /* vmadc and vmsbc with vm = 1 have no carry/borrow-in */
-            6'b010001:     opi = '{VMADC,  F_VXI};
-            6'b010010:     opi = '{!vm ? VSBC : VNOP, F_VX};
-            6'b010011:     opi = '{VMSBC,  F_VX};
-            /* vmv.v.* (vm = 1) requires vs2 = 0; vmerge is the vm = 0 form */
-            6'b010111:     opi = '{!vm ? VMERGE : ((vs2 == '0) ? VMV : VNOP), F_VXI};
-            6'b011000:     opi = '{VMSEQ,  F_VXI};
-            6'b011001:     opi = '{VMSNE,  F_VXI};
-            6'b011010:     opi = '{VMSLTU, F_VX};
-            6'b011011:     opi = '{VMSLT,  F_VX};
-            6'b011100:     opi = '{VMSLEU, F_VXI};
-            6'b011101:     opi = '{VMSLE,  F_VXI};
-            6'b011110:     opi = '{VMSGTU, F_XI};
-            6'b011111:     opi = '{VMSGT,  F_XI};
-            6'b100000:     opi = '{VSADDU, F_VXI};
-            6'b100001:     opi = '{VSADD,  F_VXI};
-            6'b100010:     opi = '{VSSUBU, F_VX};
-            6'b100011:     opi = '{VSSUB,  F_VX};
-            6'b100101:     opi = '{VSLL,   F_VXI};
-            6'b100111:     opi = '{vsmul_vmvr, F_VXI};
-            6'b101000:     opi = '{VSRL,   F_VXI};
-            6'b101001:     opi = '{VSRA,   F_VXI};
-            6'b101010:     opi = '{VSSRL,  F_VXI};
-            6'b101011:     opi = '{VSSRA,  F_VXI};
+            6'b010001:     begin opi_forms = F_VXI;  opi_op = VMADC;      end
+            6'b010010:     begin opi_forms = F_VX;   opi_op = !vm ? VSBC : VNOP; end
+            6'b010011:     begin opi_forms = F_VX;   opi_op = VMSBC;      end
+            6'b010111:     begin opi_forms = F_VXI;  opi_op = vmerge_vmv; end
+            6'b011000:     begin opi_forms = F_VXI;  opi_op = VMSEQ;      end
+            6'b011001:     begin opi_forms = F_VXI;  opi_op = VMSNE;      end
+            6'b011010:     begin opi_forms = F_VX;   opi_op = VMSLTU;     end
+            6'b011011:     begin opi_forms = F_VX;   opi_op = VMSLT;      end
+            6'b011100:     begin opi_forms = F_VXI;  opi_op = VMSLEU;     end
+            6'b011101:     begin opi_forms = F_VXI;  opi_op = VMSLE;      end
+            6'b011110:     begin opi_forms = F_XI;   opi_op = VMSGTU;     end
+            6'b011111:     begin opi_forms = F_XI;   opi_op = VMSGT;      end
+            6'b100000:     begin opi_forms = F_VXI;  opi_op = VSADDU;     end
+            6'b100001:     begin opi_forms = F_VXI;  opi_op = VSADD;      end
+            6'b100010:     begin opi_forms = F_VX;   opi_op = VSSUBU;     end
+            6'b100011:     begin opi_forms = F_VX;   opi_op = VSSUB;      end
+            6'b100101:     begin opi_forms = F_VXI;  opi_op = VSLL;       end
+            6'b100111:     begin opi_forms = F_VXI;  opi_op = vsmul_vmvr; end
+            6'b101000:     begin opi_forms = F_VXI;  opi_op = VSRL;       end
+            6'b101001:     begin opi_forms = F_VXI;  opi_op = VSRA;       end
+            6'b101010:     begin opi_forms = F_VXI;  opi_op = VSSRL;      end
+            6'b101011:     begin opi_forms = F_VXI;  opi_op = VSSRA;      end
             /* Narrowing shifts: .wv, .wx and .wi */
-            6'b101100:     opi = '{VNSRL,  F_VXI};
-            6'b101101:     opi = '{VNSRA,  F_VXI};
+            6'b101100:     begin opi_forms = F_VXI;  opi_op = VNSRL;      end
+            6'b101101:     begin opi_forms = F_VXI;  opi_op = VNSRA;      end
             /* Narrowing clips: .wv, .wx and .wi */
-            6'b101110:     opi = '{VNCLIPU, F_VXI};
-            6'b101111:     opi = '{VNCLIP,  F_VXI};
+            6'b101110:     begin opi_forms = F_VXI;  opi_op = VNCLIPU;    end
+            6'b101111:     begin opi_forms = F_VXI;  opi_op = VNCLIP;     end
             /* The widening sum reductions only exist as .vs (OPIVV) */
-            6'b110000:     opi = '{VWREDSUMU, F_V};
-            6'b110001:     opi = '{VWREDSUM,  F_V};
-            default:       opi = '{VNOP,   F_NONE};
+            6'b110000:     begin opi_forms = F_V;    opi_op = VWREDSUMU;  end
+            6'b110001:     begin opi_forms = F_V;    opi_op = VWREDSUM;   end
+            default:       begin opi_forms = F_NONE; opi_op = VNOP;       end
         endcase
     end
 
-    assign decode_vector_opi = ((opi.forms & form) != '0) ? opi.op : VNOP;
+    assign decode_vector_opi = ((opi_forms & form) != '0) ? opi_op : VNOP;
 
     ////////////////////////////////////////////////////////////////////////
     // OPMVV, OPMVX
@@ -270,71 +278,72 @@ module vectorDecode
         end
     end
 
-    funct6_decode_t opm;
+    vForms_e      opm_forms;
+    iTypeVector_e opm_op;
     always_comb begin
         unique case (funct6) inside
             /* Reductions only exist as .vs (OPMVV) */
-            6'b000000:     opm = '{VREDSUM,     F_V};
-            6'b000001:     opm = '{VREDAND,     F_V};
-            6'b000010:     opm = '{VREDOR,      F_V};
-            6'b000011:     opm = '{VREDXOR,     F_V};
-            6'b000100:     opm = '{VREDMINU,    F_V};
-            6'b000101:     opm = '{VREDMIN,     F_V};
-            6'b000110:     opm = '{VREDMAXU,    F_V};
-            6'b000111:     opm = '{VREDMAX,     F_V};
-            6'b001000:     opm = '{VAADDU,      F_VX};
-            6'b001001:     opm = '{VAADD,       F_VX};
-            6'b001010:     opm = '{VASUBU,      F_VX};
-            6'b001011:     opm = '{VASUB,       F_VX};
-            6'b001110:     opm = '{VSLIDE1UP,   F_X};
-            6'b001111:     opm = '{VSLIDE1DOWN, F_X};
-            6'b010000:     opm = '{vwxunary0,   F_VX};
-            6'b010010:     opm = '{vxunary0,    F_V};
-            6'b010100:     opm = '{vmunary0,    F_V};
+            6'b000000:     begin opm_forms = F_V;    opm_op = VREDSUM;     end
+            6'b000001:     begin opm_forms = F_V;    opm_op = VREDAND;     end
+            6'b000010:     begin opm_forms = F_V;    opm_op = VREDOR;      end
+            6'b000011:     begin opm_forms = F_V;    opm_op = VREDXOR;     end
+            6'b000100:     begin opm_forms = F_V;    opm_op = VREDMINU;    end
+            6'b000101:     begin opm_forms = F_V;    opm_op = VREDMIN;     end
+            6'b000110:     begin opm_forms = F_V;    opm_op = VREDMAXU;    end
+            6'b000111:     begin opm_forms = F_V;    opm_op = VREDMAX;     end
+            6'b001000:     begin opm_forms = F_VX;   opm_op = VAADDU;      end
+            6'b001001:     begin opm_forms = F_VX;   opm_op = VAADD;       end
+            6'b001010:     begin opm_forms = F_VX;   opm_op = VASUBU;      end
+            6'b001011:     begin opm_forms = F_VX;   opm_op = VASUB;       end
+            6'b001110:     begin opm_forms = F_X;    opm_op = VSLIDE1UP;   end
+            6'b001111:     begin opm_forms = F_X;    opm_op = VSLIDE1DOWN; end
+            6'b010000:     begin opm_forms = F_VX;   opm_op = vwxunary0;   end
+            6'b010010:     begin opm_forms = F_V;    opm_op = vxunary0;    end
+            6'b010100:     begin opm_forms = F_V;    opm_op = vmunary0;    end
             /* vcompress only exists as .vm (OPMVV), unmasked */
-            6'b010111:     opm = '{vm ? VCOMPRESS : VNOP, F_V};
+            6'b010111:     begin opm_forms = F_V;    opm_op = vm ? VCOMPRESS : VNOP; end
             /* Mask logical only exists as .mm (OPMVV), unmasked */
-            6'b011000:     opm = '{vm ? VMANDN : VNOP, F_V};
-            6'b011001:     opm = '{vm ? VMAND  : VNOP, F_V};
-            6'b011010:     opm = '{vm ? VMOR   : VNOP, F_V};
-            6'b011011:     opm = '{vm ? VMXOR  : VNOP, F_V};
-            6'b011100:     opm = '{vm ? VMORN  : VNOP, F_V};
-            6'b011101:     opm = '{vm ? VMNAND : VNOP, F_V};
-            6'b011110:     opm = '{vm ? VMNOR  : VNOP, F_V};
-            6'b011111:     opm = '{vm ? VMXNOR : VNOP, F_V};
-            6'b100000:     opm = '{VDIVU,       F_VX};
-            6'b100001:     opm = '{VDIV,        F_VX};
-            6'b100010:     opm = '{VREMU,       F_VX};
-            6'b100011:     opm = '{VREM,        F_VX};
-            6'b100100:     opm = '{VMULHU,      F_VX};
-            6'b100101:     opm = '{VMUL,        F_VX};
-            6'b100110:     opm = '{VMULHSU,     F_VX};
-            6'b100111:     opm = '{VMULH,       F_VX};
-            6'b101101:     opm = '{VMACC,       F_VX};
-            6'b101111:     opm = '{VNMSAC,      F_VX};
-            6'b101001:     opm = '{VMADD,       F_VX};
-            6'b101011:     opm = '{VNMSUB,      F_VX};
-            6'b110000:     opm = '{VWADDU,      F_VX};
-            6'b110001:     opm = '{VWADD,       F_VX};
-            6'b110010:     opm = '{VWSUBU,      F_VX};
-            6'b110011:     opm = '{VWSUB,       F_VX};
-            6'b110100:     opm = '{VWADDU_W,    F_VX};
-            6'b110101:     opm = '{VWADD_W,     F_VX};
-            6'b110110:     opm = '{VWSUBU_W,    F_VX};
-            6'b110111:     opm = '{VWSUB_W,     F_VX};
-            6'b111000:     opm = '{VWMULU,      F_VX};
-            6'b111010:     opm = '{VWMULSU,     F_VX};
-            6'b111011:     opm = '{VWMUL,       F_VX};
-            6'b111100:     opm = '{VWMACCU,     F_VX};
-            6'b111101:     opm = '{VWMACC,      F_VX};
+            6'b011000:     begin opm_forms = F_V;    opm_op = vm ? VMANDN : VNOP; end
+            6'b011001:     begin opm_forms = F_V;    opm_op = vm ? VMAND  : VNOP; end
+            6'b011010:     begin opm_forms = F_V;    opm_op = vm ? VMOR   : VNOP; end
+            6'b011011:     begin opm_forms = F_V;    opm_op = vm ? VMXOR  : VNOP; end
+            6'b011100:     begin opm_forms = F_V;    opm_op = vm ? VMORN  : VNOP; end
+            6'b011101:     begin opm_forms = F_V;    opm_op = vm ? VMNAND : VNOP; end
+            6'b011110:     begin opm_forms = F_V;    opm_op = vm ? VMNOR  : VNOP; end
+            6'b011111:     begin opm_forms = F_V;    opm_op = vm ? VMXNOR : VNOP; end
+            6'b100000:     begin opm_forms = F_VX;   opm_op = VDIVU;       end
+            6'b100001:     begin opm_forms = F_VX;   opm_op = VDIV;        end
+            6'b100010:     begin opm_forms = F_VX;   opm_op = VREMU;       end
+            6'b100011:     begin opm_forms = F_VX;   opm_op = VREM;        end
+            6'b100100:     begin opm_forms = F_VX;   opm_op = VMULHU;      end
+            6'b100101:     begin opm_forms = F_VX;   opm_op = VMUL;        end
+            6'b100110:     begin opm_forms = F_VX;   opm_op = VMULHSU;     end
+            6'b100111:     begin opm_forms = F_VX;   opm_op = VMULH;       end
+            6'b101101:     begin opm_forms = F_VX;   opm_op = VMACC;       end
+            6'b101111:     begin opm_forms = F_VX;   opm_op = VNMSAC;      end
+            6'b101001:     begin opm_forms = F_VX;   opm_op = VMADD;       end
+            6'b101011:     begin opm_forms = F_VX;   opm_op = VNMSUB;      end
+            6'b110000:     begin opm_forms = F_VX;   opm_op = VWADDU;      end
+            6'b110001:     begin opm_forms = F_VX;   opm_op = VWADD;       end
+            6'b110010:     begin opm_forms = F_VX;   opm_op = VWSUBU;      end
+            6'b110011:     begin opm_forms = F_VX;   opm_op = VWSUB;       end
+            6'b110100:     begin opm_forms = F_VX;   opm_op = VWADDU_W;    end
+            6'b110101:     begin opm_forms = F_VX;   opm_op = VWADD_W;     end
+            6'b110110:     begin opm_forms = F_VX;   opm_op = VWSUBU_W;    end
+            6'b110111:     begin opm_forms = F_VX;   opm_op = VWSUB_W;     end
+            6'b111000:     begin opm_forms = F_VX;   opm_op = VWMULU;      end
+            6'b111010:     begin opm_forms = F_VX;   opm_op = VWMULSU;     end
+            6'b111011:     begin opm_forms = F_VX;   opm_op = VWMUL;       end
+            6'b111100:     begin opm_forms = F_VX;   opm_op = VWMACCU;     end
+            6'b111101:     begin opm_forms = F_VX;   opm_op = VWMACC;      end
             /* vwmaccus only exists as .vx */
-            6'b111110:     opm = '{VWMACCUS,    F_X};
-            6'b111111:     opm = '{VWMACCSU,    F_VX};
-            default:       opm = '{VNOP,        F_NONE};
+            6'b111110:     begin opm_forms = F_X;    opm_op = VWMACCUS;    end
+            6'b111111:     begin opm_forms = F_VX;   opm_op = VWMACCSU;    end
+            default:       begin opm_forms = F_NONE; opm_op = VNOP;        end
         endcase
     end
 
-    assign decode_vector_opm = ((opm.forms & form) != '0) ? opm.op : VNOP;
+    assign decode_vector_opm = ((opm_forms & form) != '0) ? opm_op : VNOP;
 
     ////////////////////////////////////////////////////////////////////////
     // OP-V
