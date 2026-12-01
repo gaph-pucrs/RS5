@@ -120,6 +120,9 @@ module vectorUnit
     logic [4:0]       cycle_count_vd;
     logic             hazard_detected;
     logic             hold, hold_widening, hold_alu, hold_lsu;
+    /* The cycle moves on to the next destination register: not held, or in the hold_widening cycle, which
+     * writes the first of the two destination registers of a source register */
+    logic             dest_reg_step;
     /* Fault-only-first: vl trimmed when the instruction ends */
     logic                   vl_trim_write;
     logic [$bits(VLEN)-1:0] vl_trim;
@@ -133,7 +136,8 @@ module vectorUnit
     logic [31:0]      result_scalar_alu;
     logic [VLENB-1:0] write_enable;
 
-    assign hold = hold_alu | hold_lsu;
+    assign hold          = hold_alu | hold_lsu;
+    assign dest_reg_step = !hold || hold_widening;
 
 //////////////////////////////////////////////////////////////////////////////
 // Decoding
@@ -538,11 +542,11 @@ module vectorUnit
     /* A compare can write v0 while v0 is its mask, and with LMUL > 1 it writes the destination once per
      * source register. The mask then comes from the copy of the old destination taken before the first write. */
     logic [VLEN-1:0] mask_source;
-    logic            old_vd_valid;
+    /* third_operand holds the copy of vd: set on the first hold cycle of a mask instruction and cleared
+     * when it ends, so it implies vctrl_i.mask_result */
+    logic            vd_copy_valid;
 
-    /* old_vd_valid is set only by a mask instruction and cleared when it ends, so it implies
-     * vctrl_i.mask_result */
-    assign mask_source = (rd == '0 && old_vd_valid) ? third_operand : v0_mask;
+    assign mask_source = (rd == '0 && vd_copy_valid) ? third_operand : v0_mask;
 
     /* Active bits of the mask source of the mask bit instructions: below vl and, when masked, set in v0 */
     logic [VLEN-1:0] mask_bits_active;
@@ -575,6 +579,10 @@ module vectorUnit
     logic segment_field_hold;
     assign segment_field_hold = (state == V_EXEC) && segment_more_fields;
 
+    /* The last cycle of V_EXEC, of the instruction or of a segment field */
+    logic exec_last_cycle;
+    assign exec_last_cycle = (state == V_EXEC) && (next_state == V_IDLE);
+
     assign hold_o = enable_i && (next_state == V_EXEC || hazard_detected == 1'b1 || slide_setup || gather_hold || segment_field_hold);
 
     /* Fault-only-first: an access fault on an element other than 0 is not a trap; vl is trimmed to the lowest
@@ -584,7 +592,7 @@ module vectorUnit
     logic [$bits(VLEN)-1:0] fault_element;
     logic                   vl_trim_valid;
 
-    assign instruction_done        = !should_stall && !hold && state == V_EXEC && next_state == V_IDLE
+    assign instruction_done        = !should_stall && !hold && exec_last_cycle
                                   && !segment_more_fields;
     assign load_fault_suppressed_o = load_fault_i && op_vload && vctrl_i.mem_fault_only_first
                                   && (fault_element != '0);
@@ -609,7 +617,7 @@ module vectorUnit
             field_count <= '0;
         else if (!enable_i)
             field_count <= '0;
-        else if (!should_stall && !hold && state == V_EXEC && next_state == V_IDLE) begin
+        else if (!should_stall && !hold && exec_last_cycle) begin
             if (segment_more_fields)
                 field_count <= field_count + 3'd1;
             else
@@ -620,14 +628,32 @@ module vectorUnit
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n)
             field_rd_r <= '0;
-        else if (!should_stall && !hold && state == V_EXEC && next_state == V_IDLE && segment_more_fields)
+        else if (!should_stall && !hold && exec_last_cycle && segment_more_fields)
             field_rd_r <= field_rd + mem_data_regs;
     end
 
     /* The instruction stays in execute while the bus is stalled: hold its last cycle so it is not restarted;
      * earlier cycles keep computing. Loads and stores hold every cycle: they wait for the bus, and this FSM
      * sequences the LSU (register count, store data) */
-    assign should_stall = stall && (op_vload || op_vstore || (state == V_EXEC && next_state == V_IDLE));
+    assign should_stall = stall && (op_vload || op_vstore || exec_last_cycle);
+
+    /* Destination register steps of the instruction: vwredsum with LMUL = 8 reads each source register twice */
+    logic [4:0] dest_reg_steps;
+    logic       dest_regs_done;
+    always_comb begin
+        if (vctrl_i.widening_reduction && vlmul == LMUL_8)
+            dest_reg_steps = 5'd16;
+        else begin
+            unique case (vlmul_effective)
+                LMUL_2:    dest_reg_steps = 5'd2;
+                LMUL_4:    dest_reg_steps = 5'd4;
+                LMUL_8:    dest_reg_steps = 5'd8;
+                LMUL_RSVD: dest_reg_steps = 5'd0;
+                default:   dest_reg_steps = 5'd1;
+            endcase
+        end
+    end
+    assign dest_regs_done = (cycle_count_vd >= dest_reg_steps) || vector_process_done;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
@@ -650,16 +676,7 @@ module vectorUnit
                     next_state = V_IDLE;
 
             V_EXEC:
-                if ((
-                    (vlmul_effective inside {LMUL_1, LMUL_1_2, LMUL_1_4, LMUL_1_8}  && cycle_count_vd < 1)
-                ||  (vlmul_effective == LMUL_2  && cycle_count_vd < 2)
-                ||  (vlmul_effective == LMUL_4  && cycle_count_vd < 4)
-                ||  (vlmul_effective == LMUL_8  && cycle_count_vd < 8)
-                /* vwredsum with LMUL = 8 reads each source register twice */
-                ||  (vctrl_i.widening_reduction && vlmul == LMUL_8 && cycle_count_vd < 16)
-                )
-                && (!vector_process_done)
-                )
+                if (!dest_regs_done)
                     next_state = V_EXEC;
                 else if (!hold)
                     next_state = V_IDLE;
@@ -886,7 +903,7 @@ module vectorUnit
         else if (!should_stall) begin
             if (next_state == V_IDLE)
                 cycle_count_vd <= 0;
-            else if (next_state == V_EXEC && (!hold || hold_widening))
+            else if (next_state == V_EXEC && dest_reg_step)
                 cycle_count_vd <= cycle_count_vd + 1;
         end
 
@@ -894,7 +911,7 @@ module vectorUnit
         if (!reset_n)
             cycle_count_r <= 0;
         else if (!should_stall) begin
-            if (vctrl_i.widening_multiply && (!hold || hold_widening))
+            if (vctrl_i.widening_multiply && dest_reg_step)
                 cycle_count_r <= cycle_count_vd;
             else if (!hold)
                 cycle_count_r <= cycle_count;
@@ -1060,7 +1077,7 @@ module vectorUnit
             vd_addr   <= '0;
             vd_addr_r <= '0;
         end
-        else if (!should_stall && (!hold || hold_widening)) begin
+        else if (!should_stall && dest_reg_step) begin
             if (vctrl_i.reduction || vctrl_i.mask_result)
                 vd_addr <= rd;
             /* Narrowing: two source registers per destination register */
@@ -1093,7 +1110,7 @@ module vectorUnit
         if (!reset_n) begin
             write_enable <= '0;
         end
-        else if (!should_stall && (state == V_EXEC) && (!hold || hold_widening) && !op_vstore && !vctrl_i.vmvxs && !vctrl_i.scalar_mask) begin
+        else if (!should_stall && (state == V_EXEC) && dest_reg_step && !op_vstore && !vctrl_i.vmvxs && !vctrl_i.scalar_mask) begin
             if (vctrl_i.reduction || vctrl_i.vmvsx) begin
                 /* With vl = 0 they do not write the destination */
                 if (vl == '0)
@@ -1305,20 +1322,20 @@ module vectorUnit
         if (!reset_n) begin
             third_operand <= '0;
         end
-        else if (!should_stall && hold && !old_vd_valid) begin
+        else if (!should_stall && hold && !vd_copy_valid) begin
             third_operand <= vs2_data;
         end
     end
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
-            old_vd_valid <= 1'b0;
+            vd_copy_valid <= 1'b0;
         end
         else if (!should_stall) begin
             if (next_state == V_IDLE)
-                old_vd_valid <= 1'b0;
+                vd_copy_valid <= 1'b0;
             else if (vctrl_i.mask_result && hold)
-                old_vd_valid <= 1'b1;
+                vd_copy_valid <= 1'b1;
         end
     end
 
@@ -1572,7 +1589,7 @@ module vectorUnit
         end
         else if (!should_stall) begin
             compare_vm_r      <= vm_effective;
-            compare_v0_copy_r <= rd == '0 && old_vd_valid;
+            compare_v0_copy_r <= rd == '0 && vd_copy_valid;
         end
     end
 
