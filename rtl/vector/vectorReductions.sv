@@ -40,7 +40,7 @@ module vectorReductions
     input  logic [31:0]                second_operand,
 
     input  vew_e                       vsew,
-    input  logic [3:0]                 cycle_count_r,
+    input  logic [3:0]                 alu_step,
     input  logic[$bits(VLEN)-1:0]      vl,
     input  logic                       vm,
 
@@ -132,14 +132,14 @@ module vectorReductions
     /* register c >> 1                                                      */
     logic [2:0] src_reg;
 
-    assign src_reg  = cycle_count_r[3:1];
+    assign src_reg  = alu_step[3:1];
 
-    assign mask_8b  = mask_sew8 [cycle_count_r];
+    assign mask_8b  = mask_sew8 [alu_step];
 
     always_comb begin
         if (!widening_reduction)
-            mask_16b = mask_sew16[cycle_count_r];
-        else if (cycle_count_r[0])
+            mask_16b = mask_sew16[alu_step];
+        else if (alu_step[0])
             mask_16b = mask_sew8[src_reg][VLENB-1:VLENB/2];
         else
             mask_16b = mask_sew8[src_reg][(VLENB/2)-1:0];
@@ -147,8 +147,8 @@ module vectorReductions
 
     always_comb begin
         if (!widening_reduction)
-            mask_32b = mask_sew32[cycle_count_r];
-        else if (cycle_count_r[0])
+            mask_32b = mask_sew32[alu_step];
+        else if (alu_step[0])
             mask_32b = mask_sew16[src_reg][(VLENB/2)-1:VLENB/4];
         else
             mask_32b = mask_sew16[src_reg][(VLENB/4)-1:0];

@@ -44,8 +44,8 @@ module vectorALU
     /* verilator lint_on  UNUSEDSIGNAL */
     /* The vector unit is not in V_EXEC */
     input  logic                        unit_idle_i,
-    input  logic [3:0]                  cycle_count,
-    input  logic [3:0]                  cycle_count_r,
+    input  logic [3:0]                  read_step,
+    input  logic [3:0]                  alu_step,
     input  vlmul_e                      vlmul,
     input  logic[$bits(VLEN)-1:0]       vl,
     /* Used by vslide1down, unused with VSlideEnable = 0 */
@@ -160,7 +160,7 @@ module vectorALU
     logic [31:0] second_operand_reductions;
     logic [31:0] result_reductions;
 
-    assign second_operand_reductions = (cycle_count_r > 0)
+    assign second_operand_reductions = (alu_step > 0)
                                      ?  result_reductions
                                      :  second_operand[31:0];
 
@@ -181,7 +181,7 @@ module vectorALU
             .first_operand     (first_operand),
             .second_operand    (second_operand_reductions),
             .vsew              (vsew),
-            .cycle_count_r     (cycle_count_r),
+            .alu_step          (alu_step),
             .vl                (vl),
             .vm                (vm),
             .mask_sew8         (mask_sew8),
@@ -206,7 +206,7 @@ module vectorALU
             .slide1_i          (vctrl_i.slide1),
             .shift_i           (slide_shift_i),
             .offset_regs_i     (slide_offset_regs_i),
-            .dest_reg_i        (cycle_count_r),
+            .dest_reg_i        (alu_step),
             .first_operand     (first_operand),
             .second_operand    (second_operand),
             .scalar_operand    (scalar_operand),
@@ -238,7 +238,7 @@ module vectorALU
             .stall              (stall),
             .mask_op_i          (vctrl_i.mask_op),
             .unit_idle_i        (unit_idle_i),
-            .part_index_i       (cycle_count_r[2:0]),
+            .part_index_i       (alu_step[2:0]),
             .vsew               (vsew),
             .source_i           (first_operand),
             .active_i           (mask_active),
@@ -260,11 +260,11 @@ module vectorALU
 
     assign ended_acc = vctrl_i.accumulate
                         &&  (
-                                (vlmul == LMUL_1_2  && cycle_count > 1)
-                            ||  (vlmul == LMUL_1    && cycle_count > 1)
-                            ||  (vlmul == LMUL_2    && cycle_count > 2)
-                            ||  (vlmul == LMUL_4    && cycle_count > 4)
-                            ||  (vlmul == LMUL_8    && cycle_count > 8)
+                                (vlmul == LMUL_1_2  && read_step > 1)
+                            ||  (vlmul == LMUL_1    && read_step > 1)
+                            ||  (vlmul == LMUL_2    && read_step > 2)
+                            ||  (vlmul == LMUL_4    && read_step > 4)
+                            ||  (vlmul == LMUL_8    && read_step > 8)
                             );
 
     assign mult_enable = multiply_instruction && !ended_acc && (alu_phase == PH_FIRST);
@@ -365,9 +365,9 @@ module vectorALU
                 .first_operand_i   (lane_first_operand [(LLEN*i_lane)+:LLEN]),
                 .second_operand_i  (lane_second_operand[(LLEN*i_lane)+:LLEN]),
                 .third_operand_i   (third_operand [(LLEN*i_lane)+:LLEN]),
-                .mask_sew8_i       (mask_sew8 [cycle_count_r][((LLEN/ 8)*i_lane)+:LLEN/8]),
-                .mask_sew16_i      (mask_sew16[cycle_count_r][((LLEN/16)*i_lane)+:LLEN/16]),
-                .mask_sew32_i      (mask_sew32[cycle_count_r][((LLEN/32)*i_lane)+:LLEN/32]),
+                .mask_sew8_i       (mask_sew8 [alu_step][((LLEN/ 8)*i_lane)+:LLEN/8]),
+                .mask_sew16_i      (mask_sew16[alu_step][((LLEN/16)*i_lane)+:LLEN/16]),
+                .mask_sew32_i      (mask_sew32[alu_step][((LLEN/32)*i_lane)+:LLEN/32]),
                 .enable_i          (enable_lane),
                 .vctrl_i           (lane_vctrl),
                 .vsew              (lane_vsew),
@@ -423,17 +423,17 @@ module vectorALU
             unique case (vsew)
                 EW8:
                     for (int i = 0; i < 8; i++)
-                        if (i == cycle_count_r)
+                        if (i == alu_step)
                             result_mask_o[(VLENB*i)+:VLENB] <= result_mask[VLENB-1:0];
 
                 EW16:
                     for (int i = 0; i < 8; i++)
-                        if (i == cycle_count_r)
+                        if (i == alu_step)
                             result_mask_o[((VLENB/2)*i)+:VLENB/2] <= result_mask[(VLENB/2)-1:0];
 
                 default:
                     for (int i = 0; i < 8; i++)
-                        if (i == cycle_count_r)
+                        if (i == alu_step)
                             result_mask_o[((VLENB/4)*i)+:VLENB/4] <= result_mask[(VLENB/4)-1:0];
             endcase
         end

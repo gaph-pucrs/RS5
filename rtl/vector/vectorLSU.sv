@@ -49,7 +49,7 @@ module vectorLSU
     input  vlmul_e                    vlmul,
 
     /* verilator lint_off UNUSEDSIGNAL */
-    input  logic [3:0]                cycle_count_r,
+    input  logic [3:0]                alu_step,
     /* verilator lint_on UNUSEDSIGNAL */
     input  logic[$bits(VLEN)-1:0]     vl,
     input  logic[$bits(VLEN)-1:0]     vl_curr_reg,
@@ -395,13 +395,13 @@ module vectorLSU
     logic [BUS_WIDTH/8-1:0] mem_write_enable;
 
     /* Mask bit of a strided or indexed element: element                */
-    /* elementsProcessedRegister of pass cycle_count_r, at the pass EEW */
+    /* elementsProcessedRegister of pass alu_step, at the pass EEW */
     logic mask_pass;
     always_comb begin
         unique case (pass_width)
-            EW8:     mask_pass = mask_sew8 [cycle_count_r][elementsProcessedRegister];
-            EW16:    mask_pass = mask_sew16[cycle_count_r][elementsProcessedRegister];
-            default: mask_pass = mask_sew32[cycle_count_r][elementsProcessedRegister];
+            EW8:     mask_pass = mask_sew8 [alu_step][elementsProcessedRegister];
+            EW16:    mask_pass = mask_sew16[alu_step][elementsProcessedRegister];
+            default: mask_pass = mask_sew32[alu_step][elementsProcessedRegister];
         endcase
     end
     logic [4:0] shift_amount;
@@ -412,7 +412,7 @@ module vectorLSU
                 if(state == VLSU_FIRST_CYCLE) begin
                     for (int i = 0, int j = 0; i < ELEMENTS_PER_ACCESS_EW8; i++)
                         if (i >= base_address_i[1:0] && j < vl_curr_reg) begin
-                            mem_write_enable[i] = (vm | mask_sew8[cycle_count_r][j]);
+                            mem_write_enable[i] = (vm | mask_sew8[alu_step][j]);
                             j++;
                         end
                         else begin
@@ -430,21 +430,21 @@ module vectorLSU
                     shift_amount = 0;
                     for (int i = 0; i < ELEMENTS_PER_ACCESS_EW8; i++)
                         if ((i < base_address_i[1:0] || base_address_i[1:0] == 0) && (elementsProcessedRegister + i) < vl_curr_reg)
-                            mem_write_enable[i] = (vm | mask_sew8[cycle_count_r][elementsProcessedRegister + i]);
+                            mem_write_enable[i] = (vm | mask_sew8[alu_step][elementsProcessedRegister + i]);
                         else
                             mem_write_enable[i] = 1'b0;
                 end
                 else begin
                     shift_amount = 0;
                     for (int i = 0; i < ELEMENTS_PER_ACCESS_EW8; i++)
-                        mem_write_enable[i] = (vm | mask_sew8[cycle_count_r][elementsProcessedRegister+i]) && ((elementsProcessedRegister + i) < vl_curr_reg);
+                        mem_write_enable[i] = (vm | mask_sew8[alu_step][elementsProcessedRegister+i]) && ((elementsProcessedRegister + i) < vl_curr_reg);
                 end
             end
             else if (data_width == EW16) begin
                 if(state == VLSU_FIRST_CYCLE) begin
                     for (int i = 0, int j = 0; i < ELEMENTS_PER_ACCESS_EW16; i++)
                         if (i >= base_address_i[1] && j < vl_curr_reg) begin
-                            mem_write_enable[(2*i)+:2] = (vm | mask_sew16[cycle_count_r][j])
+                            mem_write_enable[(2*i)+:2] = (vm | mask_sew16[alu_step][j])
                                                         ? 2'b11
                                                         : 2'b00;
                             j++;
@@ -462,7 +462,7 @@ module vectorLSU
                     shift_amount = 0;
                     for (int i = 0; i < ELEMENTS_PER_ACCESS_EW16; i++)
                         if ((i < base_address_i[1] || base_address_i[1] == 0) && (elementsProcessedRegister + i) < vl_curr_reg)
-                            mem_write_enable[(2*i)+:2] = (vm | mask_sew16[cycle_count_r][elementsProcessedRegister + i])
+                            mem_write_enable[(2*i)+:2] = (vm | mask_sew16[alu_step][elementsProcessedRegister + i])
                                                         ? 2'b11
                                                         : 2'b00;
                         else
@@ -471,7 +471,7 @@ module vectorLSU
                 else begin
                     shift_amount = 0;
                     for (int i = 0; i < ELEMENTS_PER_ACCESS_EW16; i++)
-                        mem_write_enable[(2*i)+:2] = (vm | mask_sew16[cycle_count_r][elementsProcessedRegister+i]) && ((elementsProcessedRegister + i) < vl_curr_reg)
+                        mem_write_enable[(2*i)+:2] = (vm | mask_sew16[alu_step][elementsProcessedRegister+i]) && ((elementsProcessedRegister + i) < vl_curr_reg)
                                                     ? 2'b11
                                                     : 2'b00;
                 end
@@ -483,7 +483,7 @@ module vectorLSU
                 end
                 else begin
                     for (int i = 0; i < ELEMENTS_PER_ACCESS_EW32; i++)
-                        mem_write_enable[(4*i)+:4] = (vm | mask_sew32[cycle_count_r][elementsProcessedRegister+i]) && ((elementsProcessedRegister + i) < vl_curr_reg)
+                        mem_write_enable[(4*i)+:4] = (vm | mask_sew32[alu_step][elementsProcessedRegister+i]) && ((elementsProcessedRegister + i) < vl_curr_reg)
                                                     ? 4'b1111
                                                     : 4'b0000;
                 end

@@ -44,7 +44,7 @@ module vectorMask
     input  vmask_op_e           mask_op_i,
     /* The vector unit is not in V_EXEC */
     input  logic                unit_idle_i,
-    /* Destination register of the group (cycle_count_r, at most 7) */
+    /* Destination register of the group (alu_step, at most 7) */
     input  logic [2:0]          part_index_i,
     input  vew_e                vsew,
     /* vs2 and its active bits (below vl and, when masked, set in v0) */

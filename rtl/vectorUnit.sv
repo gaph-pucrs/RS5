@@ -112,12 +112,12 @@ module vectorUnit
     logic [VLEN-1:0]  scalar_replicated, imm_replicated;
     logic [VLEN-1:0]  v0_mask;
 
-    logic [4:0]       rs1_addr, rs2_addr, rd_addr;
+    logic [4:0]       vs1_reg, vs2_reg, vd_reg;
     logic [4:0]       vs1_addr, vs2_addr;
     logic [VLEN-1:0]  vs1_data, vs2_data;
-    logic [3:0]       cycle_count, cycle_count_r;
+    logic [3:0]       read_step, alu_step;
     /* Up to 16: vwredsum with LMUL = 8 reads each source register twice */
-    logic [4:0]       cycle_count_vd;
+    logic [4:0]       dest_step;
     logic             hazard_detected;
     logic             hold, hold_widening, hold_alu, hold_lsu;
     /* The cycle moves on to the next destination register: not held, or in the hold_widening cycle, which
@@ -130,7 +130,7 @@ module vectorUnit
 
     logic [VLEN-1:0]  first_operand, second_operand, third_operand;
 
-    logic [4:0]       vd_addr, vd_addr_r;
+    logic [4:0]       vd_addr_alu, vd_addr_write;
     logic [VLEN-1:0]  result_alu, result_alu_mask, result_lsu, result;
     logic [VLENB-1:0] result_alu_sat;
     logic [31:0]      result_scalar_alu;
@@ -466,7 +466,7 @@ module vectorUnit
     logic [4:0] mem_data_regs;
     logic [6:0] mem_segment_regs;
     logic [2:0] field_count;
-    logic [4:0] field_rd, field_rd_r;
+    logic [4:0] field_vd, field_vd_r;
 
     assign mem_segment         = VSegmentEnable && (vctrl_i.load || vctrl_i.store) && !vctrl_i.mem_whole_reg
                               && (vctrl_i.mem_nf != '0);
@@ -487,8 +487,8 @@ module vectorUnit
     end
 
     /* The first register of the field: rd for field 0, and for the others rd + field_count*mem_data_regs,
-     * added up in field_rd_r as the fields go by, so that no sum is on the register addresses */
-    assign field_rd = (field_count == '0) ? rd : field_rd_r;
+     * added up in field_vd_r as the fields go by, so that no sum is on the register addresses */
+    assign field_vd = (field_count == '0) ? rd : field_vd_r;
 
     /* Whole register and mask accesses are not checked here */
     logic mem_illegal;
@@ -568,7 +568,7 @@ module vectorUnit
     logic unit_idle;
     assign unit_idle = (state != V_EXEC);
 
-    assign hazard_detected = (unit_idle && |write_enable == 1'b1 && (vs1_addr == vd_addr_r || vs2_addr == vd_addr_r));
+    assign hazard_detected = (unit_idle && |write_enable == 1'b1 && (vs1_addr == vd_addr_write || vs2_addr == vd_addr_write));
 
     /* vslideup and vslidedown register their offset in V_IDLE, in the cycle they arrive, and start V_EXEC
      * from V_SLIDE_READY */
@@ -624,9 +624,9 @@ module vectorUnit
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n)
-            field_rd_r <= '0;
+            field_vd_r <= '0;
         else if (!should_stall && !hold && exec_last_cycle && next_state == V_NEXT_FIELD)
-            field_rd_r <= field_rd + mem_data_regs;
+            field_vd_r <= field_vd + mem_data_regs;
     end
 
     /* The instruction stays in execute while the bus is stalled: hold its last cycle so it is not restarted;
@@ -650,7 +650,7 @@ module vectorUnit
             endcase
         end
     end
-    assign dest_regs_done = (cycle_count_vd >= dest_reg_steps) || vector_process_done;
+    assign dest_regs_done = (dest_step >= dest_reg_steps) || vector_process_done;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
@@ -736,8 +736,8 @@ module vectorUnit
     logic [5:0]                 slide_offset_regs_r;
     logic [SLIDE_BYTE_BITS-1:0] slide_offset_bytes_r;
     logic [SLIDE_BYTE_BITS-1:0] slide_shift_r;
-    logic [4:0]                 src_lower_base_r;
-    logic [4:0]                 src_upper_base_r;
+    logic [4:0]                 slide_lower_base_r;
+    logic [4:0]                 slide_upper_base_r;
 
     assign slide_setup = VSlideEnable && state == V_IDLE && op_vector && vctrl_i.slide_rs1_offset;
 
@@ -761,27 +761,27 @@ module vectorUnit
 
     /* vslidedown reads lower = vs2[c + offset_regs] and upper = the next register, shifted down by
      * offset_bytes; vslideup reads upper = vs2[c - offset_regs] and lower = the register below it (the same
-     * one when offset_bytes is 0), shifted down by VLENB - offset_bytes. Bases to add to cycle_count */
+     * one when offset_bytes is 0), shifted down by VLENB - offset_bytes. Bases to add to read_step */
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
             slide_offset_regs_r  <= '0;
             slide_offset_bytes_r <= '0;
             slide_shift_r        <= '0;
-            src_lower_base_r     <= '0;
-            src_upper_base_r     <= '0;
+            slide_lower_base_r     <= '0;
+            slide_upper_base_r     <= '0;
         end
         else if (!should_stall && slide_setup) begin
             slide_offset_regs_r  <= slide_offset_regs;
             slide_offset_bytes_r <= slide_offset_bytes;
             if (vctrl_i.slide_up) begin
                 slide_shift_r    <= -slide_offset_bytes;
-                src_upper_base_r <= rs2 - slide_offset_regs[4:0];
-                src_lower_base_r <= rs2 - slide_offset_regs[4:0] - (slide_offset_bytes != '0);
+                slide_upper_base_r <= rs2 - slide_offset_regs[4:0];
+                slide_lower_base_r <= rs2 - slide_offset_regs[4:0] - (slide_offset_bytes != '0);
             end
             else begin
                 slide_shift_r    <= slide_offset_bytes;
-                src_lower_base_r <= rs2 + slide_offset_regs[4:0];
-                src_upper_base_r <= rs2 + slide_offset_regs[4:0] + 5'd1;
+                slide_lower_base_r <= rs2 + slide_offset_regs[4:0];
+                slide_upper_base_r <= rs2 + slide_offset_regs[4:0] + 5'd1;
             end
         end
     end
@@ -793,10 +793,10 @@ module vectorUnit
         for (int b = 0; b < VLENB; b++) begin
             if (!(VSlideEnable && vctrl_i.slide_up))
                 slide_up_write[b] = 1'b1;
-            else if ({2'b0, cycle_count_r} == slide_offset_regs_r)
+            else if ({2'b0, alu_step} == slide_offset_regs_r)
                 slide_up_write[b] = (b >= slide_offset_bytes_r);
             else
-                slide_up_write[b] = ({2'b0, cycle_count_r} > slide_offset_regs_r);
+                slide_up_write[b] = ({2'b0, alu_step} > slide_offset_regs_r);
         end
     end
 
@@ -909,32 +909,32 @@ module vectorUnit
 
     always_ff @(posedge clk or negedge reset_n)
         if (!reset_n)
-            cycle_count <= 0;
+            read_step <= 0;
         else if (!should_stall) begin
             if (next_state != V_EXEC)
-                cycle_count <= 0;
+                read_step <= 0;
             else if (next_state == V_EXEC && !hold)
-                cycle_count <= cycle_count + 1;
+                read_step <= read_step + 1;
         end
 
     always_ff @(posedge clk or negedge reset_n)
         if (!reset_n)
-            cycle_count_vd <= 0;
+            dest_step <= 0;
         else if (!should_stall) begin
             if (next_state != V_EXEC)
-                cycle_count_vd <= 0;
+                dest_step <= 0;
             else if (next_state == V_EXEC && dest_reg_step)
-                cycle_count_vd <= cycle_count_vd + 1;
+                dest_step <= dest_step + 1;
         end
 
     always_ff @(posedge clk or negedge reset_n)
         if (!reset_n)
-            cycle_count_r <= 0;
+            alu_step <= 0;
         else if (!should_stall) begin
             if (vctrl_i.widening_multiply && dest_reg_step)
-                cycle_count_r <= cycle_count_vd;
+                alu_step <= dest_step;
             else if (!hold)
-                cycle_count_r <= cycle_count;
+                alu_step <= read_step;
         end
 
 //////////////////////////////////////////////////////////////////////////////
@@ -977,24 +977,23 @@ module vectorUnit
 // Register Bank
 //////////////////////////////////////////////////////////////////////////////
 
-    // ADDRESS CALCULATION
     /* Operations that extend their sources iterate over the destination registers: each source register is
      * read for f of them, one slice of it each time */
-    logic [3:0] src_reg_offset;
+    logic [3:0] src_reg_index;
     logic [1:0] ext_slice;
     always_comb begin
         unique case (vctrl_i.ext_sel)
             EXT_VF2: begin
-                src_reg_offset = {1'b0, cycle_count[3:1]};
-                ext_slice      = {1'b0, cycle_count[0]};
+                src_reg_index = {1'b0, read_step[3:1]};
+                ext_slice     = {1'b0, read_step[0]};
             end
             EXT_VF4: begin
-                src_reg_offset = {2'b0, cycle_count[3:2]};
-                ext_slice      = cycle_count[1:0];
+                src_reg_index = {2'b0, read_step[3:2]};
+                ext_slice     = read_step[1:0];
             end
             default: begin
-                src_reg_offset = cycle_count;
-                ext_slice      = '0;
+                src_reg_index = read_step;
+                ext_slice     = '0;
             end
         endcase
     end
@@ -1004,23 +1003,23 @@ module vectorUnit
     logic vs2_wide;
     assign vs2_wide = vctrl_i.src2_wide || vctrl_i.narrowing;
 
-    logic [3:0] src2_reg_offset;
+    logic [3:0] vs2_reg_index;
     /* The mask source of vcpop, vfirst and viota is one register */
     always_comb begin
         if (vctrl_i.mask_count)
-            src2_reg_offset = '0;
+            vs2_reg_index = '0;
         else if (vs2_wide)
-            src2_reg_offset = cycle_count;
+            vs2_reg_index = read_step;
         /* Narrower offsets: one register of them for 2 or 4 passes */
         else if (mem_index_narrower)
-            src2_reg_offset = cycle_count >> mem_slice_shift;
+            vs2_reg_index = read_step >> mem_slice_shift;
         else
-            src2_reg_offset = src_reg_offset;
+            vs2_reg_index = src_reg_index;
     end
 
-    assign rs1_addr = src_reg_offset + rs1;
-    assign rs2_addr = src2_reg_offset + rs2;
-    assign rd_addr  = cycle_count + field_rd;
+    assign vs1_reg = src_reg_index + rs1;
+    assign vs2_reg = vs2_reg_index + rs2;
+    assign vd_reg  = read_step + field_vd;
 
     /* vectorPermute takes over the register bank while it runs a gather */
     logic             gather_active;
@@ -1030,46 +1029,46 @@ module vectorUnit
     logic [VLEN-1:0]  gather_element;
 
     always_comb begin
-        // VS1 Address
+        /* The vs1 port */
         if (gather_active) begin
             vs1_addr = gather_vs1_addr;
         end
         /* Wider offsets: one register of data for 2 or 4 passes */
         else if (op_vstore && mem_index_wider) begin
-            vs1_addr = field_rd + 5'(cycle_count >> mem_slice_shift);
+            vs1_addr = field_vd + 5'(read_step >> mem_slice_shift);
         end
         else if (op_vstore) begin
-            vs1_addr = rd_addr;
+            vs1_addr = vd_reg;
         end
         else if (VSlideEnable && vctrl_i.slide1) begin
             if (vctrl_i.slide1up)
-                vs1_addr = rs2_addr;
+                vs1_addr = vs2_reg;
             else
-                vs1_addr = rs2_addr + 1;
+                vs1_addr = vs2_reg + 1;
         end
         else if (VSlideEnable && vctrl_i.slide_rs1_offset) begin
-            vs1_addr = src_upper_base_r + cycle_count;
+            vs1_addr = slide_upper_base_r + read_step;
         end
         else begin
-            vs1_addr = rs1_addr;
+            vs1_addr = vs1_reg;
         end
 
-        // VS2 Address
+        /* The vs2 port */
         if (gather_active) begin
             vs2_addr = gather_vs2_addr;
         end
         else if (vctrl_i.accumulate) begin
             if (!hold) begin
                 if (vctrl_i.multiplies_vd)
-                    vs2_addr = rd_addr;
+                    vs2_addr = vd_reg;
                 else
-                    vs2_addr = rs2_addr;
+                    vs2_addr = vs2_reg;
             end
             else begin
                 if (vctrl_i.multiplies_vd)
-                    vs2_addr = rs2_addr - 1;
+                    vs2_addr = vs2_reg - 1;
                 else
-                    vs2_addr = vd_addr;
+                    vs2_addr = vd_addr_alu;
             end
         end
         /* Compares read the old destination on their first hold cycle */
@@ -1079,46 +1078,45 @@ module vectorUnit
         /* The widening multiply-add reads the old vd[2c] while it multiplies, and vd[2c+1] in the
          * hold_widening cycle, when it adds to vd[2c] */
         else if (vctrl_i.widening_accumulate && hold) begin
-            vs2_addr = vd_addr + hold_widening;
+            vs2_addr = vd_addr_alu + hold_widening;
         end
         else if (VSlideEnable && vctrl_i.slide_rs1_offset) begin
-            vs2_addr = src_lower_base_r + cycle_count;
+            vs2_addr = slide_lower_base_r + read_step;
         end
         else if (VSlideEnable && vctrl_i.slide1up) begin
-            vs2_addr = rs2_addr - 1;
+            vs2_addr = vs2_reg - 1;
         end
         else begin
-            vs2_addr = rs2_addr;
+            vs2_addr = vs2_reg;
         end
     end
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
-            vd_addr   <= '0;
-            vd_addr_r <= '0;
+            vd_addr_alu   <= '0;
+            vd_addr_write <= '0;
         end
         else if (!should_stall && dest_reg_step) begin
             if (vctrl_i.reduction || vctrl_i.mask_result)
-                vd_addr <= rd;
+                vd_addr_alu <= rd;
             /* Narrowing: two source registers per destination register */
             else if (vctrl_i.narrowing)
-                vd_addr <= rd + (cycle_count_vd >> 1);
+                vd_addr_alu <= rd + (dest_step >> 1);
             /* Indexed with wider offsets: 2 or 4 passes per destination register */
             else if (mem_index_wider)
-                vd_addr <= field_rd + 5'(cycle_count_vd >> mem_slice_shift);
+                vd_addr_alu <= field_vd + 5'(dest_step >> mem_slice_shift);
             else
-                vd_addr <= field_rd + cycle_count_vd;
-            vd_addr_r <= vd_addr;
+                vd_addr_alu <= field_vd + dest_step;
+            vd_addr_write <= vd_addr_alu;
         end
     end
 
-    // WRITE ENABLE GENERATION
     /* Elements below vl in the destination register being written. In the hold_widening scheme, vl_curr_reg
      * counts from the first element of the source register, so the second destination register (odd
-     * cycle_count_r) starts half a source register later */
+     * alu_step) starts half a source register later */
     logic [$bits(VLEN)-1:0] vl_write;
     always_comb begin
-        if (!(vctrl_i.widening_multiply && cycle_count_r[0]))
+        if (!(vctrl_i.widening_multiply && alu_step[0]))
             vl_write = vl_curr_reg;
         else if (vl_curr_reg > (elements_per_reg >> 1))
             vl_write = vl_curr_reg - (elements_per_reg >> 1);
@@ -1146,61 +1144,61 @@ module vectorUnit
             else if (whole_reg_instruction || vctrl_i.mask_result) begin
                 write_enable <= '1;
             end
-            /* Indexed load with wider offsets: the elements of pass cycle_count_r go to slice cycle_count_r
+            /* Indexed load with wider offsets: the elements of pass alu_step go to slice alu_step
              * mod 2^mem_slice_shift of the destination register, SEW each, with the mask bits at the offset
              * EEW */
             else if (mem_index_wider) begin
                 write_enable <= '0;
                 if (vctrl_i.mem_eew == EW16) begin
                     for (int i = 0; i < VLENB/2; i++)
-                        write_enable[(cycle_count_r[0] * (VLENB/2)) + i]
-                            <= (vm_effective || mask_sew16[cycle_count_r][i]) && (i < vl_write);
+                        write_enable[(alu_step[0] * (VLENB/2)) + i]
+                            <= (vm_effective || mask_sew16[alu_step][i]) && (i < vl_write);
                 end
                 else if (vsew == EW8) begin
                     for (int i = 0; i < VLENB/4; i++)
-                        write_enable[(cycle_count_r[1:0] * (VLENB/4)) + i]
-                            <= (vm_effective || mask_sew32[cycle_count_r][i]) && (i < vl_write);
+                        write_enable[(alu_step[1:0] * (VLENB/4)) + i]
+                            <= (vm_effective || mask_sew32[alu_step][i]) && (i < vl_write);
                 end
                 else begin
                     for (int i = 0; i < VLENB/4; i++)
-                        write_enable[(cycle_count_r[0] * (VLENB/2)) + (2*i)+:2]
-                            <= {2{(vm_effective || mask_sew32[cycle_count_r][i]) && (i < vl_write)}};
+                        write_enable[(alu_step[0] * (VLENB/2)) + (2*i)+:2]
+                            <= {2{(vm_effective || mask_sew32[alu_step][i]) && (i < vl_write)}};
                 end
             end
-            /* Narrowing: the elements of source register cycle_count_r go to half cycle_count_r[0] of the
+            /* Narrowing: the elements of source register alu_step go to half alu_step[0] of the
              * destination register, SEW each */
             else if (vctrl_i.narrowing) begin
                 write_enable <= '0;
                 if (vsew_effective == EW16) begin
                     for (int i = 0; i < VLENB/2; i++)
-                        write_enable[(cycle_count_r[0] * (VLENB/2)) + i]
-                            <= (vm_effective || mask_sew16[cycle_count_r][i]) && (i < vl_write);
+                        write_enable[(alu_step[0] * (VLENB/2)) + i]
+                            <= (vm_effective || mask_sew16[alu_step][i]) && (i < vl_write);
                 end
                 else begin
                     for (int i = 0; i < VLENB/4; i++)
-                        write_enable[(cycle_count_r[0] * (VLENB/2)) + (2*i)+:2]
-                            <= {2{(vm_effective || mask_sew32[cycle_count_r][i]) && (i < vl_write)}};
+                        write_enable[(alu_step[0] * (VLENB/2)) + (2*i)+:2]
+                            <= {2{(vm_effective || mask_sew32[alu_step][i]) && (i < vl_write)}};
                 end
             end
             else begin
                 unique case (vsew_effective)
                     EW8:
                         for (int i = 0; i < VLENB; i++)
-                            if ((vm_effective || mask_sew8[cycle_count_r][i]) && (i < vl_write) && slide_up_write[i])
+                            if ((vm_effective || mask_sew8[alu_step][i]) && (i < vl_write) && slide_up_write[i])
                                 write_enable[i] <= 1'b1;
                             else
                                 write_enable[i] <= 1'b0;
 
                     EW16:
                         for (int i = 0; i < VLENB/2; i++)
-                            if ((vm_effective || mask_sew16[cycle_count_r][i]) && (i < vl_write) && slide_up_write[i*2])
+                            if ((vm_effective || mask_sew16[alu_step][i]) && (i < vl_write) && slide_up_write[i*2])
                                 write_enable[(i*2)+:2] <= 2'b11;
                             else
                                 write_enable[(i*2)+:2] <= 2'b00;
 
                     default:
                         for (int i = 0; i < VLENB/4; i++)
-                            if ((vm_effective || mask_sew32[cycle_count_r][i]) && (i < vl_write) && slide_up_write[i*4])
+                            if ((vm_effective || mask_sew32[alu_step][i]) && (i < vl_write) && slide_up_write[i*4])
                                 write_enable[(i*4)+:4] <= 4'b1111;
                             else
                                 write_enable[(i*4)+:4] <= 4'b0000;
@@ -1214,20 +1212,20 @@ module vectorUnit
 
     /* A gather starts with no write of the instruction before pending, and the vector unit does not write
      * while it runs */
-    logic [VLENB-1:0] regbank_enable;
-    logic [4:0]       regbank_vd_addr;
-    logic [VLEN-1:0]  regbank_result;
+    logic [VLENB-1:0] bank_write_enable;
+    logic [4:0]       bank_write_addr;
+    logic [VLEN-1:0]  bank_write_data;
 
     always_comb begin
         if (gather_active) begin
-            regbank_enable  = gather_write_enable;
-            regbank_vd_addr = gather_vd_addr;
-            regbank_result  = gather_result;
+            bank_write_enable  = gather_write_enable;
+            bank_write_addr = gather_vd_addr;
+            bank_write_data  = gather_result;
         end
         else begin
-            regbank_enable  = write_enable;
-            regbank_vd_addr = vd_addr_r;
-            regbank_result  = result;
+            bank_write_enable  = write_enable;
+            bank_write_addr = vd_addr_write;
+            bank_write_data  = result;
         end
     end
 
@@ -1240,9 +1238,9 @@ module vectorUnit
         .reset_n  (reset_n),
         .vs1_addr (vs1_addr),
         .vs2_addr (vs2_addr),
-        .enable   (regbank_enable),
-        .vd_addr  (regbank_vd_addr),
-        .result   (regbank_result),
+        .enable   (bank_write_enable),
+        .vd_addr  (bank_write_addr),
+        .result   (bank_write_data),
         .v0_mask  (v0_mask),
         .vs1_data (vs1_data),
         .vs2_data (vs2_data)
@@ -1464,7 +1462,7 @@ module vectorUnit
         .is_vstore_i            (op_vstore),
         .whole_reg_load_store   (whole_reg_load_store),
         .vlmul                  (vlmul_effective),
-        .cycle_count_r          (cycle_count_r),
+        .alu_step               (alu_step),
         .vl                     (vl),
         .vl_curr_reg            (vl_curr_reg),
         .vm                     (vm),
@@ -1537,8 +1535,8 @@ module vectorUnit
         .vctrl_i               (vctrl_i),
         .slide_shift_i         (slide_shift),
         .slide_offset_regs_i   (slide_alu_offset_regs),
-        .cycle_count           (cycle_count),
-        .cycle_count_r         (cycle_count_r),
+        .read_step             (read_step),
+        .alu_step              (alu_step),
         .vlmul                 (vlmul),
         .vl                    (vl_reductions),
         .vl_next               (vl_next_reg),
