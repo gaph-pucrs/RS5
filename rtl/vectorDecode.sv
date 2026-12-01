@@ -108,11 +108,12 @@ module vectorDecode
     endfunction
 
     ////////////////////////////////////////////////////////////////////////
-    // Forms. As in the opcode tables of the spec, each funct6 only exists
-    // in some of the forms V (.vv, .vs), X (.vx) and I (.vi). Each table
-    // gives the operation of a funct6 and the mask of its forms, and the
-    // operation is VNOP when the form of the instruction is not in the mask
+    // Forms
     ////////////////////////////////////////////////////////////////////////
+
+    /* As in the opcode tables of the spec, each funct6 only exists in some of the forms V (.vv, .vs),
+     * X (.vx) and I (.vi). Each table gives the operation of a funct6 and the mask of its forms, and the
+     * operation is VNOP when the form of the instruction is not in the mask */
 
     /* The form of this instruction */
     vForms_e form;

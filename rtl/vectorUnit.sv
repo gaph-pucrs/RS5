@@ -40,14 +40,12 @@ module vectorUnit
     input   logic                  reset_n,
     input   logic                  stall,
 
-    /* Only the register fields, vm and zimm: the other fields come */
-    /* decoded in vctrl_i                                            */
+    /* Only the register fields, vm and zimm: the other fields come decoded in vctrl_i */
     /* verilator lint_off UNUSEDSIGNAL */
     input   logic [31:0]           instruction_i,
     /* verilator lint_on UNUSEDSIGNAL */
     input   logic                  enable_i,
-    /* Only passed to the CSRs: the vector unit reads the control */
-    /* decoded with it in vectorDecode                             */
+    /* Only passed to the CSRs: the vector unit reads the control decoded with it in vectorDecode */
     input   iTypeVector_e          vector_operation_i,
     input   vector_ctrl_t          vctrl_i,
 
@@ -71,13 +69,12 @@ module vectorUnit
     output  logic [31:0]           res_scalar_o,
     output  logic                  wr_en_scalar_o,
 
-    /* The rounding mode of the fixed-point instructions, and a write of */
-    /* an element that saturated (vxsat)                                  */
+    /* The rounding mode of the fixed-point instructions, and a write of an element that saturated (vxsat) */
     input   logic [1:0]            vxrm_i,
     output  logic                  vxsat_set_o,
 
-    /* An access fault of a vector load reaches execute; the unit tells */
-    /* whether it suppresses it (fault-only-first, element other than 0) */
+    /* An access fault of a vector load reaches execute; the unit tells whether it suppresses it
+     * (fault-only-first, element other than 0) */
     input   logic                  load_fault_i,
     output  logic                  load_fault_suppressed_o
 );
@@ -157,8 +154,8 @@ module vectorUnit
     assign mask_load_store        = (op_vload || op_vstore) && vctrl_i.mem_mask;
     /* Whole register loads/stores and vmv<nr>r ignore vl and vtype */
     assign whole_reg_instruction  = whole_reg_load_store || (op_vector && vctrl_i.vmvr);
-    /* Mask results computed for the whole register at once, on result_alu, */
-    /* instead of element by element on result_alu_mask                     */
+    /* Mask results computed for the whole register at once, on result_alu, instead of element by element on
+     * result_alu_mask */
     assign mask_full_result       = vctrl_i.mask_logical || vctrl_i.set_first;
 
     logic vm_effective;
@@ -227,11 +224,11 @@ module vectorUnit
     );
 
 //////////////////////////////////////////////////////////////////////////////
-// Illegal configurations: checks that depend on vtype (the encoding-only
-// checks are in the decoder). Does not depend on enable_i, which execute
-// gates with this output.
+// Illegal configurations
 //////////////////////////////////////////////////////////////////////////////
 
+    /* Checks that depend on vtype; the encoding-only ones are in vectorDecode. From the control, not
+     * enable_i, which execute gates with illegal_cfg_o */
     /* Registers in a group of LMUL; a fractional LMUL uses one register */
     logic [3:0] lmul_regs;
     logic       lmul_ge1;
@@ -258,17 +255,15 @@ module vectorUnit
     logic [4:0] vd_regs;
     assign vd_regs = vctrl_i.widening ? (lmul_ge1 ? {lmul_regs, 1'b0} : 5'd1) : {1'b0, lmul_regs};
 
-    /* The destination may overlap a source of a narrower EEW (widening,  */
-    /* extension) only in its highest-numbered part, and only when the    */
-    /* source EMUL is at least 1                                          */
+    /* The destination may overlap a source of a narrower EEW (widening, extension) only in its
+     * highest-numbered part, and only when the source EMUL is at least 1 */
     function automatic logic widening_overlap(logic [4:0] dst, logic [4:0] dst_regs, logic [4:0] src, logic [4:0] src_regs, logic src_emul_ge1);
         return groups_overlap(dst, dst_regs, src, src_regs)
             && !(src_emul_ge1 && ({1'b0, src} + {1'b0, src_regs} == {1'b0, dst} + {1'b0, dst_regs}));
     endfunction
 
-    /* vzext and vsext read vs2 with EEW = SEW/f and EMUL = LMUL/f: a group of */
-    /* LMUL/f registers, or one register when EMUL < 1. In vwadd.w* and        */
-    /* vwsub.w* vs2 has the destination EEW and EMUL                           */
+    /* vzext and vsext read vs2 with EEW = SEW/f and EMUL = LMUL/f: a group of LMUL/f registers, or one
+     * register when EMUL < 1. In vwadd.w* and vwsub.w* vs2 has the destination EEW and EMUL */
     logic [4:0] vs2_regs;
     logic       vs2_emul_ge1;
     always_comb begin
@@ -305,15 +300,13 @@ module vectorUnit
         end
     end
 
-    /* Compares write one mask register, which may only overlap the lowest-numbered */
-    /* register of a source group                                                   */
+    /* Compares write one mask register, which may only overlap the lowest-numbered register of a source group */
     function automatic logic mask_dest_overlap(logic [4:0] dst, logic [4:0] src, logic [4:0] src_regs);
         return (dst > src) && ({1'b0, dst} < {1'b0, src} + {1'b0, src_regs});
     endfunction
 
-    /* The index group of vrgatherei16 has EEW = 16 and EMUL = 16/SEW*LMUL: */
-    /* 2*LMUL for SEW = 8 (reserved with LMUL = 8), LMUL for SEW = 16 and   */
-    /* LMUL/2 for SEW = 32, and one register when EMUL < 1                   */
+    /* The index group of vrgatherei16 has EEW = 16 and EMUL = 16/SEW*LMUL: 2*LMUL for SEW = 8 (reserved with
+     * LMUL = 8), LMUL for SEW = 16 and LMUL/2 for SEW = 32, and one register when EMUL < 1 */
     logic [4:0] vs1_regs;
     always_comb begin
         vs1_regs = {1'b0, lmul_regs};
@@ -343,11 +336,9 @@ module vectorUnit
 
     assign vs1_is_vector = (vctrl_i.form == F_V);
     assign check_vd      = !(vctrl_i.mask_result || vctrl_i.reduction || vctrl_i.scalar_mask);
-    /* The mask logical, set-first and counting sources are single mask */
-    /* registers                                                         */
+    /* The mask logical, set-first and counting sources are single mask registers */
     assign check_vs2     = !vctrl_i.vmv && !mask_full_result && !vctrl_i.mask_count;
-    /* In vzext, vsext and the mask bit instructions the vs1 field selects */
-    /* the operation                                                       */
+    /* In vzext, vsext and the mask bit instructions the vs1 field selects the operation */
     assign check_vs1     = vs1_is_vector && !vctrl_i.reduction && !vctrl_i.integer_extension && !mask_full_result && !vctrl_i.mask_count
                         && !vctrl_i.compress;
 
@@ -367,8 +358,8 @@ module vectorUnit
                                                              arith_illegal = 1'b1;
         end
 
-        /* Narrowing: EEW = 2*SEW and EMUL = 2*LMUL of vs2 must be legal; vd may */
-        /* overlap vs2 only in its lowest-numbered part                         */
+        /* Narrowing: EEW = 2*SEW and EMUL = 2*LMUL of vs2 must be legal; vd may overlap vs2 only in its
+         * lowest-numbered part */
         if (vctrl_i.narrowing) begin
             if (vsew != EW8 && vsew != EW16)                 arith_illegal = 1'b1;
             if (vlmul == LMUL_8)                             arith_illegal = 1'b1;
@@ -376,10 +367,10 @@ module vectorUnit
                                                              arith_illegal = 1'b1;
         end
 
-        /* The source EEW = SEW/f must be at least 8 */
         /* The widening sum reductions take any LMUL: vd is one element */
         if (vctrl_i.widening_reduction && vsew == EW32)      arith_illegal = 1'b1;
 
+        /* The source EEW = SEW/f must be at least 8 */
         if (vctrl_i.integer_extension) begin
             if (vctrl_i.ext_sel == EXT_VF2 && vsew == EW8)   arith_illegal = 1'b1;
             if (vctrl_i.ext_sel == EXT_VF4 && vsew != EW32)  arith_illegal = 1'b1;
@@ -387,8 +378,7 @@ module vectorUnit
                                                              arith_illegal = 1'b1;
         end
 
-        /* The mask logical sources and destination may overlap in any way; */
-        /* set-first has the rule below                                       */
+        /* The mask logical sources and destination may overlap in any way; set-first has the rule below */
         if (vctrl_i.mask_result && !mask_full_result) begin
             if (mask_dest_overlap(rd, rs2, {1'b0, lmul_regs}))                  arith_illegal = 1'b1;
             if (vs1_is_vector && mask_dest_overlap(rd, rs1, {1'b0, lmul_regs})) arith_illegal = 1'b1;
@@ -420,9 +410,8 @@ module vectorUnit
                                                              arith_illegal = 1'b1;
     end
 
-    /* Loads and stores: the data of all but the indexed has EEW = width */
-    /* and EMUL = (EEW/SEW)*LMUL, so log2(EMUL) = log2(LMUL) + EEW - SEW  */
-    /* in the codes of vew_e. The indexed data has EEW = SEW.             */
+    /* Loads and stores: the data of all but the indexed has EEW = width and EMUL = (EEW/SEW)*LMUL, so
+     * log2(EMUL) = log2(LMUL) + EEW - SEW in the codes of vew_e. The indexed data has EEW = SEW. */
     logic                mem_indexed;
     logic                mem_data_eew_is_width;
     logic signed [3:0]   mem_emul_log2;
@@ -445,10 +434,9 @@ module vectorUnit
         endcase
     end
 
-    /* Indexed: mem_emul is the EMUL of the offsets. With an index EEW over */
-    /* or under SEW, the passes go over the registers of the wider of the   */
-    /* data and the offsets; the narrower stays on one register for 2 or 4  */
-    /* passes (the ratio of the EEWs, 2^mem_slice_shift), at a slice of it  */
+    /* Indexed: mem_emul is the EMUL of the offsets. With an index EEW over or under SEW, the passes go over
+     * the registers of the wider of the data and the offsets; the narrower stays on one register for 2 or 4
+     * passes (the ratio of the EEWs, 2^mem_slice_shift), at a slice of it */
     logic       mem_index_wider, mem_index_narrower;
     logic [1:0] mem_slice_shift;
     logic       mem_emul_ge1;
@@ -466,10 +454,9 @@ module vectorUnit
             mem_slice_shift = '0;
     end
 
-    /* Segments: NFIELDS = nf + 1 fields, each a data group of EMUL         */
-    /* registers (one for a fractional EMUL) right after the previous one.  */
-    /* The instruction runs once per field, field_count, going through      */
-    /* V_IDLE between them, with the address and the registers of the field */
+    /* Segments: NFIELDS = nf + 1 fields, each a data group of EMUL registers (one for a fractional EMUL)
+     * right after the previous one. The instruction runs once per field, field_count, going through V_IDLE
+     * between them, with the address and the registers of the field */
     logic       mem_segment;
     logic       segment_more_fields;
     logic [4:0] mem_data_regs;
@@ -495,45 +482,40 @@ module vectorUnit
             mem_segment_regs = 7'(mem_data_regs);
     end
 
-    /* The first register of the field: rd for field 0, and for the     */
-    /* others rd + field_count*mem_data_regs, added up in field_rd_r as */
-    /* the fields go by, so that no sum is on the register addresses    */
+    /* The first register of the field: rd for field 0, and for the others rd + field_count*mem_data_regs,
+     * added up in field_rd_r as the fields go by, so that no sum is on the register addresses */
     assign field_rd = (field_count == '0) ? rd : field_rd_r;
 
-    /* Segments: EMUL*NFIELDS at most 8 and the last field below v32; an   */
-    /* indexed segment load cannot write over its offsets.                */
-    /* Unit-stride and strided: EMUL from 1/8 to 8 and the data group     */
-    /* aligned to it. Indexed: data aligned to LMUL, offsets with EMUL    */
-    /* from 1/8 to 8 and aligned to it. A load may write over its offsets */
-    /* only as a destination over a source of another EEW: a narrower vd  */
-    /* in the lowest-numbered part of the offsets, a wider vd with the    */
-    /* offsets in its highest-numbered part and an offset EMUL of at      */
-    /* least 1. The data and the offsets of a store are sources, which    */
-    /* cannot overlap with different EEWs. Whole register and mask        */
-    /* accesses are not checked here. From the control, not enable_i.     */
+    /* Whole register and mask accesses are not checked here */
     logic mem_illegal;
     logic mem_eew_is_sew;
     logic mem_checked;
     assign mem_eew_is_sew = (vctrl_i.mem_eew == vsew);
     assign mem_checked    = (vctrl_i.load || vctrl_i.store) && !vctrl_i.mem_whole_reg && !vctrl_i.mem_mask;
     assign mem_illegal    = mem_checked && (
+                                /* Data: EMUL from 1/8 to 8 and aligned to it; indexed data aligned to LMUL */
                                 (!mem_indexed && (!mem_emul_legal || misaligned(rd, mem_emul_regs)))
                             ||  ( mem_indexed && misaligned(rd, {1'b0, lmul_regs}))
+                                /* Offsets: EMUL from 1/8 to 8 and aligned to it */
                             ||  ( mem_indexed && (!mem_emul_legal || misaligned(rs2, mem_emul_regs)))
+                                /* A load may overlap its offsets only as a narrower vd in their lowest-numbered
+                                 * part, or as a wider vd with them in its highest part and an offset EMUL >= 1 */
                             ||  ( mem_index_wider && vctrl_i.load && rd != rs2
                                 && groups_overlap(rd, {1'b0, lmul_regs}, rs2, mem_emul_regs))
                             ||  ( mem_index_narrower && vctrl_i.load
                                 && widening_overlap(rd, {1'b0, lmul_regs}, rs2, mem_emul_regs, mem_emul_ge1))
+                                /* The data and the offsets of a store are sources of different EEWs */
                             ||  ( mem_indexed && vctrl_i.store && !mem_eew_is_sew
                                 && groups_overlap(rd, mem_segment_regs[4:0], rs2, mem_emul_regs))
+                                /* Segments: EMUL*NFIELDS at most 8 and the last field below v32 */
                             ||  ( mem_segment && (mem_segment_regs > 7'd8 || 7'(rd) + mem_segment_regs > 7'd32))
+                                /* An indexed segment load cannot write over its offsets */
                             ||  ( mem_segment && mem_indexed && vctrl_i.load
                                 && groups_overlap(rd, mem_segment_regs[4:0], rs2, mem_emul_regs))
                             );
 
-    /* Elements done per cycle: one destination register, one source     */
-    /* register for the widening multiply, which writes two per cycle,    */
-    /* or one register of offsets when they are wider than the data       */
+    /* Elements done per cycle: one destination register, one source register for the widening multiply, which
+     * writes two per cycle, or one register of offsets when they are wider than the data */
     always_comb begin
         if (vctrl_i.widening_multiply)
             elements_per_reg = VLENB >> vsew;
@@ -553,18 +535,16 @@ module vectorUnit
     logic [7:0][(VLENB/2)-1:0] mask_sew16;
     logic [7:0][(VLENB/4)-1:0] mask_sew32;
 
-    /* A compare can write v0 while v0 is its mask, and with LMUL > 1 it    */
-    /* writes the destination once per source register. The mask then comes */
-    /* from the copy of the old destination taken before the first write.   */
+    /* A compare can write v0 while v0 is its mask, and with LMUL > 1 it writes the destination once per
+     * source register. The mask then comes from the copy of the old destination taken before the first write. */
     logic [VLEN-1:0] mask_source;
     logic            old_vd_valid;
 
-    /* old_vd_valid is set only by a mask instruction and cleared when it */
-    /* ends, so it implies vctrl_i.mask_result                            */
+    /* old_vd_valid is set only by a mask instruction and cleared when it ends, so it implies
+     * vctrl_i.mask_result */
     assign mask_source = (rd == '0 && old_vd_valid) ? third_operand : v0_mask;
 
-    /* Active bits of the mask source of the mask bit instructions: below */
-    /* vl and, when masked, set in v0                                      */
+    /* Active bits of the mask source of the mask bit instructions: below vl and, when masked, set in v0 */
     logic [VLEN-1:0] mask_bits_active;
     assign mask_bits_active = vl_bits & (vm ? '1 : v0_mask);
 
@@ -582,27 +562,24 @@ module vectorUnit
 
     assign hazard_detected = (state == V_IDLE && |write_enable == 1'b1 && (vs1_addr == vd_addr_r || vs2_addr == vd_addr_r));
 
-    /* vslideup and vslidedown stay one more cycle in V_IDLE, held like a */
-    /* hazard, while their offset is registered                          */
+    /* vslideup and vslidedown stay one more cycle in V_IDLE, held like a hazard, while their offset is
+     * registered */
     logic slide_setup;
     logic slide_offset_valid;
 
-    /* The gathers and vcompress stay in V_IDLE while vectorPermute runs */
-    /* them                                                               */
+    /* The gathers and vcompress stay in V_IDLE while vectorPermute runs them */
     logic gather_hold;
 
-    /* A segment access goes back to V_IDLE after each field but the last, */
-    /* so it holds the pipeline through V_EXEC whatever next_state is      */
+    /* A segment access goes back to V_IDLE after each field but the last, so it holds the pipeline through
+     * V_EXEC whatever next_state is */
     logic segment_field_hold;
     assign segment_field_hold = (state == V_EXEC) && segment_more_fields;
 
     assign hold_o = enable_i && (next_state == V_EXEC || hazard_detected == 1'b1 || slide_setup || gather_hold || segment_field_hold);
 
-    /* Fault-only-first: an access fault on an element other than 0 is not */
-    /* a trap; vl is trimmed to the lowest such element when the           */
-    /* instruction ends. The other elements are loaded as usual, and the   */
-    /* faulting accesses write unspecified values, which the spec allows   */
-    /* past the trimmed vl.                                                */
+    /* Fault-only-first: an access fault on an element other than 0 is not a trap; vl is trimmed to the lowest
+     * such element when the instruction ends. The other elements are loaded as usual, and the faulting
+     * accesses write unspecified values, which the spec allows past the trimmed vl. */
     logic                   instruction_done;
     logic [$bits(VLEN)-1:0] fault_element;
     logic                   vl_trim_valid;
@@ -647,10 +624,9 @@ module vectorUnit
             field_rd_r <= field_rd + mem_data_regs;
     end
 
-    /* The instruction stays in execute while the bus is stalled: hold its last
-     * cycle so it is not restarted; earlier cycles keep computing. Loads and
-     * stores hold every cycle: they wait for the bus, and this FSM sequences
-     * the LSU (register count, store data). */
+    /* The instruction stays in execute while the bus is stalled: hold its last cycle so it is not restarted;
+     * earlier cycles keep computing. Loads and stores hold every cycle: they wait for the bus, and this FSM
+     * sequences the LSU (register count, store data) */
     assign should_stall = stall && (op_vload || op_vstore || (state == V_EXEC && next_state == V_IDLE));
 
     always_ff @(posedge clk or negedge reset_n) begin
@@ -699,23 +675,13 @@ module vectorUnit
 // Slide offset
 //////////////////////////////////////////////////////////////////////////////
 
-    /* The offset of vslideup and vslidedown, in elements, is x[rs1],       */
-    /* unsigned, or the immediate, clamped to VLEN, which is not below      */
-    /* VLMAX. In bytes it is slide_offset_regs whole registers and          */
-    /* slide_offset_bytes bytes. Each destination register c is the low     */
-    /* half of {upper, lower}, two consecutive source registers read on the */
-    /* two ports (lower on the vs2 port, upper on the vs1 port), shifted    */
-    /* down by bytes. vslidedown reads lower = vs2[c + offset_regs] and     */
-    /* upper = vs2[c + offset_regs + 1], shifted down by offset_bytes;      */
-    /* vslideup reads upper = vs2[c - offset_regs] and lower = the register */
-    /* below it, or the same register when offset_bytes is 0, shifted down  */
-    /* by VLENB - offset_bytes. The register numbers are kept as bases to   */
-    /* add to cycle_count. A register read outside the group is zeroed by   */
-    /* vectorSlide (vslidedown) or only feeds elements that are not written */
-    /* (vslideup).                                                          */
+    /* Each destination register c is the low half of {upper, lower}, two consecutive source registers (lower
+     * on the vs2 port, upper on the vs1 port) shifted down by bytes. A register read outside the group is
+     * zeroed by vectorSlide (vslidedown) or only feeds elements that are not written (vslideup) */
     localparam int SLIDE_BYTE_BITS = $clog2(VLENB);
 
-    /* The offset up to VLEN, and up to 4*VLEN bytes: 32 registers */
+    /* The offset in elements is the immediate or x[rs1], unsigned and clamped to VLEN, which is not below
+     * VLMAX: up to 4*VLEN bytes, 32 registers, split in slide_offset_regs and slide_offset_bytes */
     logic [$clog2(VLEN):0]      slide_offset;
     logic [SLIDE_BYTE_BITS+5:0] slide_offset_total_bytes;
     logic [5:0]                 slide_offset_regs;
@@ -747,6 +713,9 @@ module vectorUnit
     assign slide_offset_regs  = slide_offset_total_bytes[SLIDE_BYTE_BITS+:6];
     assign slide_offset_bytes = slide_offset_total_bytes[SLIDE_BYTE_BITS-1:0];
 
+    /* vslidedown reads lower = vs2[c + offset_regs] and upper = the next register, shifted down by
+     * offset_bytes; vslideup reads upper = vs2[c - offset_regs] and lower = the register below it (the same
+     * one when offset_bytes is 0), shifted down by VLENB - offset_bytes. Bases to add to cycle_count */
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
             slide_offset_regs_r  <= '0;
@@ -771,8 +740,8 @@ module vectorUnit
         end
     end
 
-    /* Set from the cycle after the setup while the slide waits in V_IDLE */
-    /* (a hazard keeps it waiting), cleared when it starts V_EXEC          */
+    /* Set from the cycle after the setup while the slide waits in V_IDLE (a hazard keeps it waiting), cleared
+     * when it starts V_EXEC */
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n)
             slide_offset_valid <= 1'b0;
@@ -780,9 +749,8 @@ module vectorUnit
             slide_offset_valid <= VSlideEnable && state == V_IDLE && op_vector && vctrl_i.slide_rs1_offset && next_state == V_IDLE;
     end
 
-    /* vslideup does not write the elements below the offset: the     */
-    /* destination registers before offset_regs and, in register      */
-    /* offset_regs, the bytes below offset_bytes                      */
+    /* vslideup does not write the elements below the offset: the destination registers before offset_regs
+     * and, in register offset_regs, the bytes below offset_bytes */
     logic [VLENB-1:0] slide_up_write;
     always_comb begin
         for (int b = 0; b < VLENB; b++) begin
@@ -795,10 +763,9 @@ module vectorUnit
         end
     end
 
-    /* vslide1up and vslide1down move one element, with no setup cycle: */
-    /* the offset in registers is 0 and the shift is SEW bytes down, or */
-    /* VLENB - SEW bytes for vslide1up, which reads upper = vs2[c] and   */
-    /* lower = vs2[c - 1]                                               */
+    /* vslide1up and vslide1down move one element, with no setup cycle: the offset in registers is 0 and the
+     * shift is SEW bytes down, or VLENB - SEW bytes for vslide1up, which reads upper = vs2[c] and lower =
+     * vs2[c - 1] */
     logic [SLIDE_BYTE_BITS-1:0] slide_sew_bytes;
     logic [SLIDE_BYTE_BITS-1:0] slide_shift;
     logic [5:0]                 slide_alu_offset_regs;
@@ -974,9 +941,8 @@ module vectorUnit
 //////////////////////////////////////////////////////////////////////////////
 
     // ADDRESS CALCULATION
-    /* Operations that extend their sources iterate over the destination */
-    /* registers: each source register is read for f of them, one slice  */
-    /* of it each time                                                   */
+    /* Operations that extend their sources iterate over the destination registers: each source register is
+     * read for f of them, one slice of it each time */
     logic [3:0] src_reg_offset;
     logic [1:0] ext_slice;
     always_comb begin
@@ -996,8 +962,8 @@ module vectorUnit
         endcase
     end
 
-    /* The 2*SEW vs2 of vwadd.w*, vwsub.w* and the narrowing shifts is read */
-    /* register by register and not extended                               */
+    /* The 2*SEW vs2 of vwadd.w*, vwsub.w* and the narrowing shifts is read register by register and not
+     * extended */
     logic vs2_wide;
     assign vs2_wide = vctrl_i.src2_wide || vctrl_i.narrowing;
 
@@ -1073,8 +1039,8 @@ module vectorUnit
         else if (vctrl_i.mask_result && hold) begin
             vs2_addr = rd;
         end
-        /* The widening multiply-add reads the old vd[2c] while it multiplies, */
-        /* and vd[2c+1] in the hold_widening cycle, when it adds to vd[2c]     */
+        /* The widening multiply-add reads the old vd[2c] while it multiplies, and vd[2c+1] in the
+         * hold_widening cycle, when it adds to vd[2c] */
         else if (vctrl_i.widening_accumulate && hold) begin
             vs2_addr = vd_addr + hold_widening;
         end
@@ -1110,10 +1076,9 @@ module vectorUnit
     end
 
     // WRITE ENABLE GENERATION
-    /* Elements below vl in the destination register being written. In   */
-    /* the hold_widening scheme, vl_curr_reg counts from the first       */
-    /* element of the source register, so the second destination         */
-    /* register (odd cycle_count_r) starts half a source register later  */
+    /* Elements below vl in the destination register being written. In the hold_widening scheme, vl_curr_reg
+     * counts from the first element of the source register, so the second destination register (odd
+     * cycle_count_r) starts half a source register later */
     logic [$bits(VLEN)-1:0] vl_write;
     always_comb begin
         if (!(vctrl_i.widening_multiply && cycle_count_r[0]))
@@ -1144,10 +1109,9 @@ module vectorUnit
             else if (whole_reg_instruction || vctrl_i.mask_result) begin
                 write_enable <= '1;
             end
-            /* Indexed load with wider offsets: the elements of pass       */
-            /* cycle_count_r go to slice cycle_count_r mod 2^mem_slice_shift */
-            /* of the destination register, SEW each, with the mask bits at  */
-            /* the offset EEW                                                */
+            /* Indexed load with wider offsets: the elements of pass cycle_count_r go to slice cycle_count_r
+             * mod 2^mem_slice_shift of the destination register, SEW each, with the mask bits at the offset
+             * EEW */
             else if (mem_index_wider) begin
                 write_enable <= '0;
                 if (vctrl_i.mem_eew == EW16) begin
@@ -1166,8 +1130,8 @@ module vectorUnit
                             <= {2{(vm_effective || mask_sew32[cycle_count_r][i]) && (i < vl_write)}};
                 end
             end
-            /* Narrowing: the elements of source register cycle_count_r go to */
-            /* half cycle_count_r[0] of the destination register, SEW each    */
+            /* Narrowing: the elements of source register cycle_count_r go to half cycle_count_r[0] of the
+             * destination register, SEW each */
             else if (vctrl_i.narrowing) begin
                 write_enable <= '0;
                 if (vsew_effective == EW16) begin
@@ -1211,8 +1175,8 @@ module vectorUnit
         end
     end
 
-    /* A gather starts with no write of the instruction before pending, */
-    /* and the vector unit does not write while it runs                  */
+    /* A gather starts with no write of the instruction before pending, and the vector unit does not write
+     * while it runs */
     logic [VLENB-1:0] regbank_enable;
     logic [4:0]       regbank_vd_addr;
     logic [VLEN-1:0]  regbank_result;
@@ -1251,8 +1215,8 @@ module vectorUnit
 // Replicate Immediate and Scalar
 //////////////////////////////////////////////////////////////////////////////
 
-    /* The widening add and subtract truncate the scalar to SEW and extend */
-    /* it to 2*SEW, like their vector sources                              */
+    /* The widening add and subtract truncate the scalar to SEW and extend it to 2*SEW, like their vector
+     * sources */
     always_comb begin
         if (vctrl_i.ext_sel == EXT_NONE) begin
             unique case (vsew)
@@ -1292,13 +1256,13 @@ module vectorUnit
 // Operands
 //////////////////////////////////////////////////////////////////////////////
 
-    /* The sources extended to the destination SEW (vzext, vsext, widening */
-    /* add and subtract); unchanged for the other operations               */
+    /* The sources extended to the destination SEW (vzext, vsext, widening add and subtract); unchanged for
+     * the other operations */
     logic [VLEN-1:0] vs2_extended, vs1_extended;
     vext_sel_e       vs2_ext_sel, vs1_ext_sel;
 
-    /* vs2 of vwadd.w* and vwsub.w* is not extended, and neither is vs1[0] */
-    /* of vwredsum, which already has EEW = 2*SEW                          */
+    /* vs2 of vwadd.w* and vwsub.w* is not extended, and neither is vs1[0] of vwredsum, which already has EEW
+     * = 2*SEW */
     assign vs2_ext_sel = vs2_wide           ? EXT_NONE : vctrl_i.ext_sel;
     assign vs1_ext_sel = vctrl_i.widening_reduction ? EXT_NONE : vctrl_i.ext_sel;
 
@@ -1335,8 +1299,8 @@ module vectorUnit
         end
     end
 
-    /* For compares, third_operand keeps the old destination: it is taken */
-    /* on the first hold cycle, before the instruction writes vd.          */
+    /* For compares, third_operand keeps the old destination: it is taken on the first hold cycle, before the
+     * instruction writes vd. */
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
             third_operand <= '0;
@@ -1489,9 +1453,8 @@ module vectorUnit
     vew_e vsew_alu;
     assign vsew_alu = (vctrl_i.ext_sel == EXT_NONE) ? vsew : vsew_effective;
 
-    /* Constant during an instruction: registered when it starts, so that */
-    /* the ALU takes them from flip-flops instead of from the decode of   */
-    /* the operation                                                      */
+    /* Constant during an instruction: registered when it starts, so that the ALU takes them from flip-flops
+     * instead of from the decode of the operation */
     vew_e                    vsew_alu_r;
     logic [$bits(VLENB)-1:0] elements_per_reg_r;
 
@@ -1592,11 +1555,9 @@ module vectorUnit
         end
     end
 
-    /* A compare writes only its active body elements: masked-off elements */
-    /* and the tail keep the old destination (undisturbed is always legal). */
-    /* The write happens one cycle after the compare computed it, when the  */
-    /* next instruction may already be in execute, so vm and the mask      */
-    /* source are registered like mask_instruction_r.                       */
+    /* A compare writes only its active body elements: masked-off and tail elements keep the old destination
+     * (undisturbed is always legal). The write comes one cycle after the compare, when the next instruction
+     * may already be in execute, so vm and the mask source are registered like mask_instruction_r */
     logic            compare_vm_r;
     logic            compare_v0_copy_r;
     logic [VLEN-1:0] compare_body;
@@ -1618,14 +1579,13 @@ module vectorUnit
     /* Elements below vl */
     assign compare_body   = vl_bits;
     assign compare_active = compare_body & (compare_vm_r ? '1 : (compare_v0_copy_r ? third_operand : v0_mask));
-    /* The mask logical and set-first results are whole registers, the */
-    /* compares come from the mask bits of the ALU                      */
+    /* The mask logical and set-first results are whole registers, the compares come from the mask bits of the
+     * ALU */
     assign result_mask_new = mask_full_result_r ? result_alu : result_alu_mask;
     assign result_compare  = (third_operand & ~compare_active) | (result_mask_new & compare_active);
 
-    /* The narrowing shifts write the low half of each 2*SEW result: packed */
-    /* in VLEN/2 bits, in both halves of the result, and the write enable   */
-    /* selects the half of the destination register                         */
+    /* The narrowing shifts write the low half of each 2*SEW result: packed in VLEN/2 bits, in both halves of
+     * the result, and the write enable selects the half of the destination register */
     logic [(VLEN/2)-1:0] result_narrow;
 
     always_comb begin
@@ -1640,8 +1600,8 @@ module vectorUnit
         end
     end
 
-    /* vxsat is set by the write of an active body element that saturated; */
-    /* the clips are packed as their result                               */
+    /* vxsat is set by the write of an active body element that saturated; the clips are packed as their
+     * result */
     logic [(VLENB/2)-1:0] sat_narrow;
     logic [VLENB-1:0]     result_sat;
 

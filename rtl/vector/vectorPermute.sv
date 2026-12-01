@@ -292,9 +292,10 @@ module vectorPermute
     end
 
 //////////////////////////////////////////////////////////////////////////////
-// Stage 2: the element, written to its place in vd with the other bytes
-// disabled, or kept for vrgather.vx and .vi
+// Stage 2
 //////////////////////////////////////////////////////////////////////////////
+
+    /* The element, written to its place in vd with the other bytes disabled, or kept for vrgather.vx and .vi */
 
     logic [31:0]          element;
     logic [BYTE_BITS+4:0] dest_bytes;
