@@ -45,10 +45,14 @@ The vector logic, the shifts, the compares, add/subtract, multiply, multiply-add
 
 ## Implementation choices
 
-- A load or store takes an access fault as a trap with `vstart` = 0: an instruction is never resumed in the middle.
 - The fault-only-first loads (`vle<eew>ff`, `vlseg<nf>e<eew>ff`) take no trap for a fault on an element other than 0. When they end, `vl` is trimmed to the lowest such element; the elements from it on are left with unspecified values, as the specification allows.
-- The segment accesses run field by field: each field is one strided or indexed access over all the segments. The ordered indexed segment accesses (`vloxseg`, `vsoxseg`) therefore access memory field by field, not segment by segment.
+- The segment accesses run field by field: each field is one strided or indexed access over all the segments.
 - `vrgather`, `vrgatherei16` and `vcompress` process one element per cycle.
+
+## Deviations from the specification
+
+- A load or store takes an access fault with `vstart` = 0 and runs again from element 0, whatever element faulted. The specification requires precise traps in Zve32x, with `vstart` at the faulting element. Access faults only come with `XOSVMEnable = 1`; a store to a non-idempotent region then repeats the writes below the faulting element.
+- The ordered indexed segment accesses (`vloxseg`, `vsoxseg`) access memory field by field, as the other segment accesses, while the specification orders them segment by segment. The difference is only visible to another observer of memory, such as memory-mapped I/O.
 
 ## Verification
 
