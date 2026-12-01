@@ -42,7 +42,8 @@ module vectorMask
     input  logic                stall,
 
     input  vmask_op_e           mask_op_i,
-    input  vector_states_e      current_state,
+    /* The vector unit is not in V_EXEC */
+    input  logic                unit_idle_i,
     /* Destination register of the group (cycle_count_r, at most 7) */
     input  logic [2:0]          part_index_i,
     input  vew_e                vsew,
@@ -140,7 +141,7 @@ module vectorMask
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n)
             base <= '0;
-        else if (current_state == V_IDLE)
+        else if (unit_idle_i)
             base <= '0;
         else if (!stall)
             base <= total;

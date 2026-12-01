@@ -459,7 +459,7 @@ module vectorUnit
     end
 
     /* Segments: NFIELDS = nf + 1 fields, each a data group of EMUL registers (one for a fractional EMUL)
-     * right after the previous one. The instruction runs once per field, field_count, going through V_IDLE
+     * right after the previous one. The instruction runs once per field, field_count, going through V_NEXT_FIELD
      * between them, with the address and the registers of the field */
     logic       mem_segment;
     logic       segment_more_fields;
@@ -564,26 +564,24 @@ module vectorUnit
 // FSM
 //////////////////////////////////////////////////////////////////////////////
 
-    assign hazard_detected = (state == V_IDLE && |write_enable == 1'b1 && (vs1_addr == vd_addr_r || vs2_addr == vd_addr_r));
+    /* Not in V_EXEC: the other states wait, as V_IDLE, for the instruction to start */
+    logic unit_idle;
+    assign unit_idle = (state != V_EXEC);
 
-    /* vslideup and vslidedown stay one more cycle in V_IDLE, held like a hazard, while their offset is
-     * registered */
+    assign hazard_detected = (unit_idle && |write_enable == 1'b1 && (vs1_addr == vd_addr_r || vs2_addr == vd_addr_r));
+
+    /* vslideup and vslidedown register their offset in V_IDLE, in the cycle they arrive, and start V_EXEC
+     * from V_SLIDE_READY */
     logic slide_setup;
-    logic slide_offset_valid;
 
-    /* The gathers and vcompress stay in V_IDLE while vectorPermute runs them */
+    /* vectorPermute holds the gathers and vcompress while it runs them, in V_PERMUTE */
     logic gather_hold;
-
-    /* A segment access goes back to V_IDLE after each field but the last, so it holds the pipeline through
-     * V_EXEC whatever next_state is */
-    logic segment_field_hold;
-    assign segment_field_hold = (state == V_EXEC) && segment_more_fields;
 
     /* The last cycle of V_EXEC, of the instruction or of a segment field */
     logic exec_last_cycle;
-    assign exec_last_cycle = (state == V_EXEC) && (next_state == V_IDLE);
+    assign exec_last_cycle = (state == V_EXEC) && (next_state != V_EXEC);
 
-    assign hold_o = enable_i && (next_state == V_EXEC || hazard_detected == 1'b1 || slide_setup || gather_hold || segment_field_hold);
+    assign hold_o = enable_i && (next_state != V_IDLE || hazard_detected);
 
     /* Fault-only-first: an access fault on an element other than 0 is not a trap; vl is trimmed to the lowest
      * such element when the instruction ends. The other elements are loaded as usual, and the faulting
@@ -592,8 +590,7 @@ module vectorUnit
     logic [$bits(VLEN)-1:0] fault_element;
     logic                   vl_trim_valid;
 
-    assign instruction_done        = !should_stall && !hold && exec_last_cycle
-                                  && !segment_more_fields;
+    assign instruction_done        = !should_stall && !hold && exec_last_cycle && next_state == V_IDLE;
     assign load_fault_suppressed_o = load_fault_i && op_vload && vctrl_i.mem_fault_only_first
                                   && (fault_element != '0);
     assign vl_trim_write           = instruction_done && vl_trim_valid;
@@ -618,7 +615,7 @@ module vectorUnit
         else if (!enable_i)
             field_count <= '0;
         else if (!should_stall && !hold && exec_last_cycle) begin
-            if (segment_more_fields)
+            if (next_state == V_NEXT_FIELD)
                 field_count <= field_count + 3'd1;
             else
                 field_count <= '0;
@@ -628,7 +625,7 @@ module vectorUnit
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n)
             field_rd_r <= '0;
-        else if (!should_stall && !hold && exec_last_cycle && segment_more_fields)
+        else if (!should_stall && !hold && exec_last_cycle && next_state == V_NEXT_FIELD)
             field_rd_r <= field_rd + mem_data_regs;
     end
 
@@ -664,24 +661,56 @@ module vectorUnit
         end
     end
 
+    /* The instruction can start V_EXEC */
+    logic exec_start;
+    assign exec_start = ((op_vector && vctrl_i.starts_exec) || op_vload || op_vstore) && !hazard_detected;
+
     always_comb begin
         unique case (state)
             V_IDLE:
-                if ((
-                    (op_vector && vctrl_i.starts_exec)
-                ||  (op_vload || op_vstore)
-                ) && !hazard_detected && !slide_setup && !gather_hold)
+                if (slide_setup)
+                    next_state = V_SLIDE_READY;
+                else if (gather_hold)
+                    next_state = V_PERMUTE;
+                else if (exec_start)
+                    next_state = V_EXEC;
+                else
+                    next_state = V_IDLE;
+
+            /* A hazard keeps the slide waiting */
+            V_SLIDE_READY:
+                if (exec_start)
+                    next_state = V_EXEC;
+                else if (op_vector && vctrl_i.slide_rs1_offset)
+                    next_state = V_SLIDE_READY;
+                else
+                    next_state = V_IDLE;
+
+            /* vrgather.vx and .vi then run in V_EXEC as vmv.v.x */
+            V_PERMUTE:
+                if (gather_hold)
+                    next_state = V_PERMUTE;
+                else if (exec_start)
                     next_state = V_EXEC;
                 else
                     next_state = V_IDLE;
 
             V_EXEC:
-                if (!dest_regs_done)
+                if (!dest_regs_done || hold)
                     next_state = V_EXEC;
-                else if (!hold)
-                    next_state = V_IDLE;
+                else if (segment_more_fields)
+                    next_state = V_NEXT_FIELD;
                 else
+                    next_state = V_IDLE;
+
+            /* A hazard keeps the next field waiting */
+            V_NEXT_FIELD:
+                if (exec_start)
                     next_state = V_EXEC;
+                else if (op_vload || op_vstore)
+                    next_state = V_NEXT_FIELD;
+                else
+                    next_state = V_IDLE;
 
             default:
                 next_state = V_IDLE;
@@ -710,7 +739,7 @@ module vectorUnit
     logic [4:0]                 src_lower_base_r;
     logic [4:0]                 src_upper_base_r;
 
-    assign slide_setup = VSlideEnable && state == V_IDLE && op_vector && vctrl_i.slide_rs1_offset && !slide_offset_valid;
+    assign slide_setup = VSlideEnable && state == V_IDLE && op_vector && vctrl_i.slide_rs1_offset;
 
     always_comb begin
         if (vctrl_i.form == F_I)
@@ -755,15 +784,6 @@ module vectorUnit
                 src_upper_base_r <= rs2 + slide_offset_regs[4:0] + 5'd1;
             end
         end
-    end
-
-    /* Set from the cycle after the setup while the slide waits in V_IDLE (a hazard keeps it waiting), cleared
-     * when it starts V_EXEC */
-    always_ff @(posedge clk or negedge reset_n) begin
-        if (!reset_n)
-            slide_offset_valid <= 1'b0;
-        else if (!should_stall)
-            slide_offset_valid <= VSlideEnable && state == V_IDLE && op_vector && vctrl_i.slide_rs1_offset && next_state == V_IDLE;
     end
 
     /* vslideup does not write the elements below the offset: the destination registers before offset_regs
@@ -891,7 +911,7 @@ module vectorUnit
         if (!reset_n)
             cycle_count <= 0;
         else if (!should_stall) begin
-            if (next_state == V_IDLE)
+            if (next_state != V_EXEC)
                 cycle_count <= 0;
             else if (next_state == V_EXEC && !hold)
                 cycle_count <= cycle_count + 1;
@@ -901,7 +921,7 @@ module vectorUnit
         if (!reset_n)
             cycle_count_vd <= 0;
         else if (!should_stall) begin
-            if (next_state == V_IDLE)
+            if (next_state != V_EXEC)
                 cycle_count_vd <= 0;
             else if (next_state == V_EXEC && dest_reg_step)
                 cycle_count_vd <= cycle_count_vd + 1;
@@ -929,13 +949,13 @@ module vectorUnit
         if (!reset_n)
             vl_curr_reg <= '0;
         else if (!should_stall) begin
-            if (next_state == V_IDLE)
+            if (next_state != V_EXEC)
                 vl_curr_reg <= 0;
             else if (whole_reg_instruction)
                 vl_curr_reg <= '1;
             else if (mask_load_store)
                 vl_curr_reg <= (vl >> 3) + ((vl[2:0] & 3'h7) != 3'h0 ? 1 : 0);
-            else if (state == V_IDLE && next_state == V_EXEC)
+            else if (unit_idle && next_state == V_EXEC)
                 vl_curr_reg <= vl;
             else if (next_state == V_EXEC && !hold)
                 vl_curr_reg <= vl_next_reg;
@@ -945,7 +965,7 @@ module vectorUnit
         if (!reset_n)
             total_elements_processed <= 0;
         else if (!should_stall) begin
-            if (next_state == V_IDLE)
+            if (next_state != V_EXEC)
                 total_elements_processed <= 0;
             else if (!hold)
                 total_elements_processed <= total_elements_processed + elements_per_reg;
@@ -1332,7 +1352,7 @@ module vectorUnit
             vd_copy_valid <= 1'b0;
         end
         else if (!should_stall) begin
-            if (next_state == V_IDLE)
+            if (next_state != V_EXEC)
                 vd_copy_valid <= 1'b0;
             else if (vctrl_i.mask_result && hold)
                 vd_copy_valid <= 1'b1;
@@ -1390,7 +1410,7 @@ module vectorUnit
             .vlmul                (vlmul),
             .vl                   (vl),
             .v0_mask              (v0_mask),
-            .unit_idle_i          (state == V_IDLE),
+            .unit_idle_i          (unit_idle),
             .unit_free_i          (write_enable == '0),
             .hold_o               (gather_hold),
             .element_replicated_o (gather_element),
@@ -1438,7 +1458,7 @@ module vectorUnit
         .stride_i               (op2_scalar_i),
         .indexed_offsets_i      (first_operand),
         .write_data_i           (second_operand),
-        .current_state          (state),
+        .unit_idle_i        (unit_idle),
         .hazard_detected_i      (hazard_detected),
         .is_vload_i             (op_vload),
         .is_vstore_i            (op_vstore),
@@ -1534,7 +1554,7 @@ module vectorUnit
         .widening_instruction  (widening_multiply_r),
         .widening_accumulate   (widening_accumulate_r),
         .widening_reduction    (widening_reduction_r),
-        .current_state         (state),
+        .unit_idle_i       (unit_idle),
         .vsew                  (vsew_alu_r),
         .vxrm_i                (vxrm_i),
         .hold_o                (hold_alu),

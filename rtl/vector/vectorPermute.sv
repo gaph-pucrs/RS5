@@ -41,8 +41,7 @@ module vectorPermute
     input  logic [$bits(VLEN)-1:0]      vl,
     input  logic [VLEN-1:0]             v0_mask,
 
-    /* The vector unit is in V_IDLE, with no write of the instruction */
-    /* before still to be done                                         */
+    /* The vector unit is not in V_EXEC, with no write of the instruction before still to be done */
     input  logic                        unit_idle_i,
     input  logic                        unit_free_i,
 

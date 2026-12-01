@@ -39,7 +39,8 @@ module vectorLSU
     input  logic [VLEN-1:0]           indexed_offsets_i,
     input  logic [VLEN-1:0]           write_data_i,
 
-    input  vector_states_e            current_state,
+    /* The vector unit is not in V_EXEC */
+    input  logic                      unit_idle_i,
     input  logic                      hazard_detected_i,
 
     input  logic                      is_vload_i,
@@ -194,7 +195,7 @@ module vectorLSU
     always_comb begin
         unique case (state)
             VLSU_IDLE:
-                if ((is_vload_i || is_vstore_i) && current_state == V_IDLE && !hazard_detected_i)
+                if ((is_vload_i || is_vstore_i) && unit_idle_i && !hazard_detected_i)
                     next_state = VLSU_FIRST_CYCLE;
                 else
                     next_state = VLSU_IDLE;

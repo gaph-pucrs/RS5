@@ -42,7 +42,8 @@ module vectorALU
     /* verilator lint_off UNUSEDSIGNAL */
     input  logic [31:0]                 scalar_operand,
     /* verilator lint_on  UNUSEDSIGNAL */
-    input  vector_states_e              current_state,
+    /* The vector unit is not in V_EXEC */
+    input  logic                        unit_idle_i,
     input  logic [3:0]                  cycle_count,
     input  logic [3:0]                  cycle_count_r,
     input  vlmul_e                      vlmul,
@@ -271,7 +272,7 @@ module vectorALU
             .reset_n            (reset_n),
             .stall              (stall),
             .mask_op_i          (vctrl_i.mask_op),
-            .current_state      (current_state),
+            .unit_idle_i        (unit_idle_i),
             .part_index_i       (cycle_count_r[2:0]),
             .vsew               (vsew),
             .source_i           (first_operand),
@@ -316,7 +317,7 @@ module vectorALU
     logic div_enable;
 
     if (VDivEnable) begin : v_div_common_gen_on
-        assign div_enable = (vctrl_i.div && current_state == V_EXEC);
+        assign div_enable = (vctrl_i.div && !unit_idle_i);
     end
     else begin : v_div_common_gen_off
         assign div_enable = 1'b0;
@@ -340,7 +341,7 @@ module vectorALU
     /* bit instructions, computed in vectorMask.                            */
     /* The widening multiply-add keeps the lanes running in WM_HI, which */
     /* follows its hold_widening_o                                       */
-    assign enable_lane = current_state == V_EXEC && vctrl_i.starts_exec && !vctrl_i.load && !vctrl_i.store && !(hold_widening_r && !widening_accumulate) && !hold_accumulation_r && !hold_mask_r && !reduction_instruction && !vctrl_i.slide1 && !vctrl_i.slide_rs1_offset && !mask_bits_instruction;
+    assign enable_lane = !unit_idle_i && vctrl_i.starts_exec && !vctrl_i.load && !vctrl_i.store && !(hold_widening_r && !widening_accumulate) && !hold_accumulation_r && !hold_mask_r && !reduction_instruction && !vctrl_i.slide1 && !vctrl_i.slide_rs1_offset && !mask_bits_instruction;
 
     /* Lane inputs of the widening multiply-add: a widening multiply in */
     /* WM_MUL, then an add at 2*SEW of a product half and the old vd    */

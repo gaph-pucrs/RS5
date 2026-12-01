@@ -605,8 +605,10 @@ package RS5_pkg;
         D_IDLE, D_INIT, D_CALC, D_SIGN
     } div_states_e;
 
-    typedef enum logic {
-        V_IDLE, V_EXEC
+    /* V_SLIDE_READY: vslideup or vslidedown with its offset registered, waiting to start V_EXEC.
+     * V_PERMUTE: vectorPermute runs a gather or vcompress. V_NEXT_FIELD: a segment access between two fields */
+    typedef enum logic [2:0] {
+        V_IDLE, V_EXEC, V_SLIDE_READY, V_PERMUTE, V_NEXT_FIELD
     } vector_states_e;
 
     typedef enum logic [2:0] {
