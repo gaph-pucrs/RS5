@@ -100,93 +100,58 @@ module vectorALU
     logic             hold;
 
 //////////////////////////////////////////////////////////////////////////////
-// Widening Control
+// ALU phases
 //////////////////////////////////////////////////////////////////////////////
-    logic hold_widening_r;
 
-    always_ff @(posedge clk or negedge reset_n) begin
-        if (!reset_n) begin
-            hold_widening_r <= 1'b0;
-        end
-        else if (!stall) begin
-            hold_widening_r <= hold_widening_o;
-        end
-    end
-
-    /* The widening multiply-add adds each half of the registered product  */
-    /* to the old destination: WM_MUL multiplies, and its last cycle holds */
-    /* while the product is registered; WM_LO adds the low half to vd[2c]  */
-    /* and raises hold_widening_o; WM_HI adds the high half to vd[2c+1]    */
+    /* Each destination register takes PH_FIRST and, for some instructions, extra cycles. The widening
+     * multiply, the multiply-add and the compare take PH_EXTRA: the second destination register of the
+     * widening multiply, the add to the old destination and the write of the mask */
+    /* The widening multiply-add adds each half of the registered product to the old destination: PH_FIRST
+     * multiplies and holds while the product is registered, PH_WM_LO adds the low half to vd[2c] and raises
+     * hold_widening_o, PH_WM_HI adds the high half to vd[2c+1]. The phase stays while the unit stalls */
     typedef enum logic [1:0] {
-        WM_MUL, WM_LO, WM_HI
-    } wmacc_phase_e;
+        PH_FIRST, PH_EXTRA, PH_WM_LO, PH_WM_HI
+    } alu_phase_e;
 
-    logic         hold_product;
-    wmacc_phase_e wmacc_phase;
+    alu_phase_e alu_phase;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
-            wmacc_phase <= WM_MUL;
+            alu_phase <= PH_FIRST;
         end
         else if (!stall) begin
-            if (!widening_accumulate)
-                wmacc_phase <= WM_MUL;
-            else if (!hold) begin
-                unique case (wmacc_phase)
-                    WM_MUL:  wmacc_phase <= WM_LO;
-                    WM_LO:   wmacc_phase <= WM_HI;
-                    default: wmacc_phase <= WM_MUL;
-                endcase
+            if (widening_accumulate) begin
+                if (!hold) begin
+                    unique case (alu_phase)
+                        PH_FIRST: alu_phase <= PH_WM_LO;
+                        PH_WM_LO: alu_phase <= PH_WM_HI;
+                        default:  alu_phase <= PH_FIRST;
+                    endcase
+                end
+            end
+            else if (widening_instruction || accumulate_instruction || mask_instruction) begin
+                if (alu_phase == PH_FIRST && !hold)
+                    alu_phase <= PH_EXTRA;
+                else
+                    alu_phase <= PH_FIRST;
+            end
+            else begin
+                alu_phase <= PH_FIRST;
             end
         end
     end
 
-    assign hold_product = widening_accumulate && (wmacc_phase == WM_MUL) && !hold;
+    logic hold_product;
+    assign hold_product      = widening_accumulate    && alu_phase == PH_FIRST && !hold;
+    assign hold_accumulation = accumulate_instruction && alu_phase == PH_FIRST && !hold;
+    assign hold_mask         = mask_instruction       && alu_phase == PH_FIRST && !hold;
 
     always_comb begin
         if (widening_accumulate)
-            hold_widening_o = (wmacc_phase == WM_LO) && !hold;
+            hold_widening_o = (alu_phase == PH_WM_LO) && !hold;
         else
-            hold_widening_o = widening_instruction && !hold && !hold_widening_r;
+            hold_widening_o = widening_instruction && (alu_phase == PH_FIRST) && !hold;
     end
-
-    /* In WM_LO and WM_HI the lanes add at 2*SEW: they take a half of the */
-    /* product and the old destination (third_operand), and keep the      */
-    /* product registered                                                 */
-    logic wmacc_add;
-    assign wmacc_add = widening_accumulate && (wmacc_phase != WM_MUL);
-
-//////////////////////////////////////////////////////////////////////////////
-// Accumulation Control
-//////////////////////////////////////////////////////////////////////////////
-    logic hold_accumulation_r;
-
-    always_ff @(posedge clk or negedge reset_n) begin
-        if (!reset_n) begin
-            hold_accumulation_r <= 1'b0;
-        end
-        else begin
-            hold_accumulation_r <= hold_accumulation;
-        end
-    end
-
-    assign hold_accumulation = accumulate_instruction && !hold && !hold_accumulation_r;
-
-//////////////////////////////////////////////////////////////////////////////
-// Mask Control
-//////////////////////////////////////////////////////////////////////////////
-    logic hold_mask_r;
-
-    always_ff @(posedge clk or negedge reset_n) begin
-        if (!reset_n) begin
-            hold_mask_r <= 1'b0;
-        end
-        else begin
-            hold_mask_r <= hold_mask;
-        end
-    end
-
-    assign hold_mask = mask_instruction && !hold && !hold_mask_r ;
 
 //////////////////////////////////////////////////////////////////////////////
 // Reductions
@@ -302,13 +267,7 @@ module vectorALU
                             ||  (vlmul == LMUL_8    && cycle_count > 8)
                             );
 
-    assign mult_enable = (
-                            multiply_instruction
-                        &&  (!ended_acc)
-                        &&  (!hold_widening_r == 1'b1)
-                        &&  (!hold_accumulation_r)
-                        &&  (!wmacc_add)
-                        );
+    assign mult_enable = multiply_instruction && !ended_acc && (alu_phase == PH_FIRST);
 
 //////////////////////////////////////////////////////////////////////////////
 // Division Common
@@ -333,18 +292,18 @@ module vectorALU
     logic [   VLEN -1:0]    result_lanes;
     logic [   VLEN -1:0]    result_mult_low;
 
-    /* The lanes stop in the extra cycle of a compare (hold_mask_r): with      */
+    /* The lanes stop in the extra cycle of a compare (PH_EXTRA): with         */
     /* LLEN > 32 a lane that kept running would restart its element counter, */
     /* raise hold_llen again and re-arm hold_mask, so the compare never ends. */
     /* Loads and stores do not use the lanes: with LLEN > 32 a running lane */
     /* raises hold_llen and breaks the LSU sequencing. Neither do the mask  */
     /* bit instructions, computed in vectorMask.                            */
-    /* The widening multiply-add keeps the lanes running in WM_HI, which */
-    /* follows its hold_widening_o                                       */
-    assign enable_lane = !unit_idle_i && vctrl_i.starts_exec && !vctrl_i.load && !vctrl_i.store && !(hold_widening_r && !widening_accumulate) && !hold_accumulation_r && !hold_mask_r && !reduction_instruction && !vctrl_i.slide1 && !vctrl_i.slide_rs1_offset && !mask_bits_instruction;
+    /* The widening multiply-add keeps the lanes running in PH_WM_HI, which */
+    /* follows its hold_widening_o                                          */
+    assign enable_lane = !unit_idle_i && vctrl_i.starts_exec && !vctrl_i.load && !vctrl_i.store && (alu_phase != PH_EXTRA) && !reduction_instruction && !vctrl_i.slide1 && !vctrl_i.slide_rs1_offset && !mask_bits_instruction;
 
     /* Lane inputs of the widening multiply-add: a widening multiply in */
-    /* WM_MUL, then an add at 2*SEW of a product half and the old vd    */
+    /* PH_FIRST, then an add at 2*SEW of a product half and the old vd  */
     logic [VLEN-1:0] lane_first_operand, lane_second_operand;
     vector_ctrl_t    lane_vctrl;
     vew_e            lane_vsew, vsew_wide;
@@ -357,12 +316,12 @@ module vectorALU
             vsew_wide = EW32;
     end
 
-    /* The widening multiply-add runs a widening multiply in WM_MUL and an */
-    /* add in WM_LO and WM_HI: its own lane fields are those of the add,   */
-    /* and WM_MUL sets lane_wmul                                           */
+    /* The widening multiply-add runs a widening multiply in PH_FIRST and an */
+    /* add in PH_WM_LO and PH_WM_HI: its own lane fields are those of the    */
+    /* add, and PH_FIRST sets lane_wmul                                      */
     always_comb begin
         lane_vctrl           = vctrl_i;
-        lane_vctrl.lane_wmul = vctrl_i.lane_wmul || (widening_accumulate && wmacc_phase == WM_MUL);
+        lane_vctrl.lane_wmul = vctrl_i.lane_wmul || (widening_accumulate && alu_phase == PH_FIRST);
     end
 
     always_comb begin
@@ -371,12 +330,12 @@ module vectorALU
             lane_first_operand  = first_operand;
             lane_second_operand = second_operand;
         end
-        else if (wmacc_phase == WM_MUL) begin
+        else if (alu_phase == PH_FIRST) begin
             lane_vsew           = vsew;
             lane_first_operand  = first_operand;
             lane_second_operand = second_operand;
         end
-        else if (wmacc_phase == WM_LO) begin
+        else if (alu_phase == PH_WM_LO) begin
             lane_vsew           = vsew_wide;
             lane_first_operand  = result_lanes_mult[VLEN-1:0];
             lane_second_operand = third_operand;
@@ -388,7 +347,8 @@ module vectorALU
         end
     end
 
-    assign lane_hold_widening = hold_widening_r || wmacc_add;
+    /* The second destination register of a widening multiply, and the adds of the widening multiply-add */
+    assign lane_hold_widening = widening_instruction && (alu_phase != PH_FIRST);
 
     generate
         for (genvar i_lane = 0; i_lane < LANES; i_lane++) begin : LANE_LOOP
@@ -507,7 +467,7 @@ module vectorALU
             first_operand_r    <= first_operand;
             second_operand_r   <= second_operand;
             alu_res_r          <= vctrl_i.alu_res;
-            hold_widening_2r   <= hold_widening_r;
+            hold_widening_2r   <= (alu_phase == PH_EXTRA);
         end
     end
 
