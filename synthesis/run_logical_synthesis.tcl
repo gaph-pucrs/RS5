@@ -133,6 +133,7 @@ puts "++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
 								${ROOT}/rtl/execute.sv 						\
 								${ROOT}/rtl/fetch.sv 						\
 								${ROOT}/rtl/lrsc.sv 							\
+								${ROOT}/rtl/mem_access.sv 						\
 								${ROOT}/rtl/mmu.sv 							\
 								${ROOT}/rtl/regbank.sv 						\
 								${ROOT}/rtl/retire.sv 						\
