@@ -49,6 +49,28 @@ module vectorSlide
     /* VLMAX with a fractional LMUL                                   */
     logic [3:0] lmul_regs;
     logic [$clog2(VLENB):0] vlmax_bytes;
+
+    /* Sliding down, a source register past the group is 0, and so are the */
+    /* bytes at or above VLMAX of the source register with a fractional     */
+    /* LMUL. Sliding up, the elements that come from below the group are    */
+    /* not written (vslideup) or get the scalar (vslide1up).                */
+    logic            lower_in_group, upper_in_group;
+    logic [VLEN-1:0] src_lower, src_upper;
+
+    /* The destination register is the low half of {upper, lower} */
+    /* shifted down by shift_i bytes                               */
+    /* verilator lint_off UNUSEDSIGNAL */
+    logic [(2*VLEN)-1:0] slide_shifted;
+    /* verilator lint_on UNUSEDSIGNAL */
+
+    /* The scalar goes to element 0 of the first destination register */
+    /* (vslide1up) or to the last element below vl, in the register   */
+    /* where vl ends (vslide1down)                                    */
+    logic [VLEN-1:0]         scalar_replicated;
+    logic                    scalar_in_part;
+    logic [$bits(VLEN)-1:0]  scalar_index;
+    logic [VLEN-1:0]         result_slide;
+
     always_comb begin
         unique case (vlmul)
             LMUL_2:   lmul_regs = 4'd2;
@@ -63,13 +85,6 @@ module vectorSlide
             default:  vlmax_bytes = VLENB;
         endcase
     end
-
-    /* Sliding down, a source register past the group is 0, and so are the */
-    /* bytes at or above VLMAX of the source register with a fractional     */
-    /* LMUL. Sliding up, the elements that come from below the group are    */
-    /* not written (vslideup) or get the scalar (vslide1up).                */
-    logic            lower_in_group, upper_in_group;
-    logic [VLEN-1:0] src_lower, src_upper;
 
     assign lower_in_group = ({3'b0, dest_reg_i} + {1'b0, offset_regs_i})        < {3'b0, lmul_regs};
     assign upper_in_group = ({3'b0, dest_reg_i} + {1'b0, offset_regs_i} + 7'd1) < {3'b0, lmul_regs};
@@ -86,21 +101,7 @@ module vectorSlide
         end
     end
 
-    /* The destination register is the low half of {upper, lower} */
-    /* shifted down by shift_i bytes                               */
-    /* verilator lint_off UNUSEDSIGNAL */
-    logic [(2*VLEN)-1:0] slide_shifted;
-    /* verilator lint_on UNUSEDSIGNAL */
-
     assign slide_shifted = {src_upper, src_lower} >> {shift_i, 3'b000};
-
-    /* The scalar goes to element 0 of the first destination register */
-    /* (vslide1up) or to the last element below vl, in the register   */
-    /* where vl ends (vslide1down)                                    */
-    logic [VLEN-1:0]         scalar_replicated;
-    logic                    scalar_in_part;
-    logic [$bits(VLEN)-1:0]  scalar_index;
-    logic [VLEN-1:0]         result_slide;
 
     always_comb begin
         unique case (vsew)

@@ -38,7 +38,6 @@ module vectorRegbank
     //////////////////////////////////////////////////////////////////////////////
 
     if (Environment == FPGA) begin : gen_vector_regbank_fpga
-
         logic [VLEN-1:0] v0;
 
         always_ff @(posedge clk  or negedge reset_n) begin
@@ -57,7 +56,6 @@ module vectorRegbank
         assign v0_mask = v0;
 
         for (genvar j = 0; j < VLENB ; j++) begin : gen_vectorRegfile
-
             DRAM_Vector_RegBank VectorRegBankA (
                 .clk        (clk),
                 .we         (enable[j]),
@@ -76,7 +74,6 @@ module vectorRegbank
                 .dpo        (vs2_data[(8*j)+:8])
             );
         end
-
     end
     else begin : gen_vector_regbank_asic
         logic [31:0][VLEN-1:0] regfile;

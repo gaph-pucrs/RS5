@@ -56,9 +56,6 @@ module vectorDecode
     logic [2:0] funct3;
     logic [6:0] funct7;
 
-    assign funct3 = instruction_i[14:12];
-    assign funct7 = instruction_i[31:25];
-
     iTypeVector_e decode_vector_opcfg;
     iTypeVector_e decode_vector_opi;
     iTypeVector_e decode_vector_opm;
@@ -71,6 +68,9 @@ module vectorDecode
     logic       vm;
     logic [4:0] vd, vs1, vs2;
     logic       is_mvv;
+
+    assign funct3 = instruction_i[14:12];
+    assign funct7 = instruction_i[31:25];
 
     assign opCat  = opCat_e'(funct3);
     assign funct6 = funct7[6:1];
@@ -117,6 +117,7 @@ module vectorDecode
 
     /* The form of this instruction */
     vForms_e form;
+
     always_comb begin
         unique case (opCat) inside
             OPIVV, OPMVV:   form = F_V;
@@ -145,11 +146,19 @@ module vectorDecode
 
     /* vmv<nr>r.v: nr - 1 is in simm and must be 0, 1, 3 or 7 */
     logic vmvr_legal;
-    assign vmvr_legal = vm && (vs1 inside {5'd0, 5'd1, 5'd3, 5'd7})
-                     && ((vd  & vs1) == '0) && ((vs2 & vs1) == '0);
 
     /* funct6 100111: vsmul as .vv and .vx, vmv<nr>r as .vi */
     iTypeVector_e vsmul_vmvr;
+
+    /* funct6 010111: vmerge with vm = 0, vmv.v.* with vm = 1 and vs2 = 0 */
+    iTypeVector_e vmerge_vmv;
+
+    vForms_e      opi_forms;
+    iTypeVector_e opi_op;
+
+    assign vmvr_legal = vm && (vs1 inside {5'd0, 5'd1, 5'd3, 5'd7})
+                     && ((vd  & vs1) == '0) && ((vs2 & vs1) == '0);
+
     always_comb begin
         if (form != F_I)
             vsmul_vmvr = VSMUL;
@@ -159,8 +168,6 @@ module vectorDecode
             vsmul_vmvr = VNOP;
     end
 
-    /* funct6 010111: vmerge with vm = 0, vmv.v.* with vm = 1 and vs2 = 0 */
-    iTypeVector_e vmerge_vmv;
     always_comb begin
         if (!vm)
             vmerge_vmv = VMERGE;
@@ -170,8 +177,6 @@ module vectorDecode
             vmerge_vmv = VNOP;
     end
 
-    vForms_e      opi_forms;
-    iTypeVector_e opi_op;
     always_comb begin
         unique case (funct6) inside
             6'b000000:     begin opi_forms = F_VXI;  opi_op = VADD;       end
@@ -233,8 +238,23 @@ module vectorDecode
     ////////////////////////////////////////////////////////////////////////
 
     /* VXUNARY0 (OPMVV) selects by vs1: vzext and vsext by 4 are 00100 and */
+
     /* 00101, by 2 are 00110 and 00111. By 8 (00010, 00011) needs SEW = 64 */
     iTypeVector_e vxunary0;
+
+    /* VMUNARY0 (OPMVV) selects by vs1: vmsbf, vmsof and vmsif are 00001, */
+    /* 00010 and 00011, viota is 10000 and vid, which requires vs2 = 0,   */
+    /* is 10001                                                           */
+    iTypeVector_e vmunary0;
+
+    /* VWXUNARY0 (OPMVV) selects by vs1: vmv.x.s, unmasked, is 00000, and  */
+    /* vcpop and vfirst are 10000 and 10001. VRXUNARY0 (OPMVX) is vmv.s.x, */
+    /* unmasked and with vs2 = 0                                           */
+    iTypeVector_e vwxunary0;
+
+    vForms_e      opm_forms;
+    iTypeVector_e opm_op;
+
     always_comb begin
         unique case (vs1)
             5'b00100, 5'b00110: vxunary0 = VZEXT;
@@ -243,10 +263,6 @@ module vectorDecode
         endcase
     end
 
-    /* VMUNARY0 (OPMVV) selects by vs1: vmsbf, vmsof and vmsif are 00001, */
-    /* 00010 and 00011, viota is 10000 and vid, which requires vs2 = 0,   */
-    /* is 10001                                                           */
-    iTypeVector_e vmunary0;
     always_comb begin
         unique case (vs1)
             5'b00001: vmunary0 = VMSBF;
@@ -258,10 +274,6 @@ module vectorDecode
         endcase
     end
 
-    /* VWXUNARY0 (OPMVV) selects by vs1: vmv.x.s, unmasked, is 00000, and  */
-    /* vcpop and vfirst are 10000 and 10001. VRXUNARY0 (OPMVX) is vmv.s.x, */
-    /* unmasked and with vs2 = 0                                           */
-    iTypeVector_e vwxunary0;
     always_comb begin
         if (!is_mvv) begin
             if (vm && vs2 == '0)
@@ -279,8 +291,6 @@ module vectorDecode
         end
     end
 
-    vForms_e      opm_forms;
-    iTypeVector_e opm_op;
     always_comb begin
         unique case (funct6) inside
             /* Reductions only exist as .vs (OPMVV) */
@@ -351,6 +361,12 @@ module vectorDecode
     ////////////////////////////////////////////////////////////////////////
 
     iTypeVector_e decode_vector_opv;
+
+    /* A masked instruction cannot write v0, unless it writes a mask */
+    /* (compares) or a scalar element (reductions). vcpop and vfirst */
+    /* write the scalar register rd                                  */
+    logic writes_v0_masked;
+
     always_comb begin
         unique case (opCat) inside
             OPCFG:               decode_vector_opv = decode_vector_opcfg;
@@ -360,16 +376,11 @@ module vectorDecode
         endcase
     end
 
-    /* A masked instruction cannot write v0, unless it writes a mask */
-    /* (compares) or a scalar element (reductions). vcpop and vfirst */
-    /* write the scalar register rd                                  */
-    logic writes_v0_masked;
     assign writes_v0_masked = (opCat != OPCFG) && !vm && (vd == '0)
                             && !(is_mask_result(decode_vector_opv) || is_reduction(decode_vector_opv)
                                  || (decode_vector_opv inside {VCPOP, VFIRST}));
 
     assign decode_vector_arith = (writes_v0_masked || !class_enabled(decode_vector_opv)) ? VNOP : decode_vector_opv;
-
 
     ////////////////////////////////////////////////////////////////////////
     // LOAD-FP and STORE-FP
@@ -382,6 +393,9 @@ module vectorDecode
     logic       eew_legal;
     logic       whole_reg_legal;
 
+    /* Segments (nf != 0) of the unit-stride, strided and indexed accesses */
+    logic fields_legal;
+
     assign nf    = instruction_i[31:29];
     assign mew   = instruction_i[28];
     assign mop   = instruction_i[27:26];
@@ -392,9 +406,6 @@ module vectorDecode
 
     /* NFIELDS = nf + 1 must be 1, 2, 4 or 8, and vd a multiple of it */
     assign whole_reg_legal = vm && (nf inside {3'd0, 3'd1, 3'd3, 3'd7}) && ((vd[2:0] & nf) == '0);
-
-    /* Segments (nf != 0) of the unit-stride, strided and indexed accesses */
-    logic fields_legal;
     assign fields_legal = (nf == '0) || VSegmentEnable;
 
     /* The load and the store of each addressing mode, VNOP when reserved */
@@ -467,15 +478,17 @@ module vectorDecode
     ////////////////////////////////////////////////////////////////////////
 
     /* The vector unit reads these flags, registered with the operation,  */
+
     /* instead of decoding the operation in its execute cycle. VNOP gives */
     /* '0, as the decoder bubbles.                                         */
     iTypeVector_e op;
-    assign op = vector_operation_o;
 
     logic gather_vector;
-    assign gather_vector = (op == VRGATHER && opCat == OPIVV) || (op == VRGATHEREI16);
 
     logic is_load, is_store;
+
+    assign op = vector_operation_o;
+    assign gather_vector = (op == VRGATHER && opCat == OPIVV) || (op == VRGATHEREI16);
     assign is_load  = (op inside {VLE, VLSE, VLXE, VLR, VLM, VLEFF});
     assign is_store = (op inside {VSE, VSSE, VSXE, VSR, VSM});
 

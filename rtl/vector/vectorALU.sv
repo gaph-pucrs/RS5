@@ -106,6 +106,7 @@ module vectorALU
     /* Each destination register takes PH_FIRST and, for some instructions, extra cycles. The widening
      * multiply, the multiply-add and the compare take PH_EXTRA: the second destination register of the
      * widening multiply, the add to the old destination and the write of the mask */
+
     /* The widening multiply-add adds each half of the registered product to the old destination: PH_FIRST
      * multiplies and holds while the product is registered, PH_WM_LO adds the low half to vd[2c] and raises
      * hold_widening_o, PH_WM_HI adds the high half to vd[2c+1]. The phase stays while the unit stalls */
@@ -114,6 +115,8 @@ module vectorALU
     } alu_phase_e;
 
     alu_phase_e alu_phase;
+
+    logic hold_product;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
@@ -141,7 +144,6 @@ module vectorALU
         end
     end
 
-    logic hold_product;
     assign hold_product      = widening_accumulate    && alu_phase == PH_FIRST && !hold;
     assign hold_accumulation = accumulate_instruction && alu_phase == PH_FIRST && !hold;
     assign hold_mask         = mask_instruction       && alu_phase == PH_FIRST && !hold;
@@ -194,6 +196,7 @@ module vectorALU
 //////////////////////////////////////////////////////////////////////////////
 // Slides
 //////////////////////////////////////////////////////////////////////////////
+
     logic [VLEN-1:0] result_slide;
 
     if (VSlideEnable) begin : v_slide_gen_on
@@ -224,6 +227,7 @@ module vectorALU
 //////////////////////////////////////////////////////////////////////////////
 // Mask bits
 //////////////////////////////////////////////////////////////////////////////
+
     logic            mask_bits_instruction;
     logic [VLEN-1:0] result_mask_bits;
 
@@ -292,6 +296,13 @@ module vectorALU
     logic [   VLEN -1:0]    result_lanes;
     logic [   VLEN -1:0]    result_mult_low;
 
+    /* Lane inputs of the widening multiply-add: a widening multiply in */
+    /* PH_FIRST, then an add at 2*SEW of a product half and the old vd  */
+    logic [VLEN-1:0] lane_first_operand, lane_second_operand;
+    vector_ctrl_t    lane_vctrl;
+    vew_e            lane_vsew, vsew_wide;
+    logic            lane_hold_widening;
+
     /* The lanes stop in the extra cycle of a compare (PH_EXTRA): with         */
     /* LLEN > 32 a lane that kept running would restart its element counter, */
     /* raise hold_llen again and re-arm hold_mask, so the compare never ends. */
@@ -301,13 +312,6 @@ module vectorALU
     /* The widening multiply-add keeps the lanes running in PH_WM_HI, which */
     /* follows its hold_widening_o                                          */
     assign enable_lane = !unit_idle_i && vctrl_i.starts_exec && !vctrl_i.load && !vctrl_i.store && (alu_phase != PH_EXTRA) && !reduction_instruction && !vctrl_i.slide1 && !vctrl_i.slide_rs1_offset && !mask_bits_instruction;
-
-    /* Lane inputs of the widening multiply-add: a widening multiply in */
-    /* PH_FIRST, then an add at 2*SEW of a product half and the old vd  */
-    logic [VLEN-1:0] lane_first_operand, lane_second_operand;
-    vector_ctrl_t    lane_vctrl;
-    vew_e            lane_vsew, vsew_wide;
-    logic            lane_hold_widening;
 
     always_comb begin
         if (vsew == EW8)
@@ -396,6 +400,7 @@ module vectorALU
 //////////////////////////////////////////////////////////////////////////////
 // Mask Instructions
 //////////////////////////////////////////////////////////////////////////////
+
     logic [VLENB-1:0] result_mask;
 
     always_comb begin

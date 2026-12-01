@@ -87,12 +87,25 @@ module vectorLSU
 //////////////////////////////////////////////////////////////////////////////
 
     /* A unit-stride segment access runs as a strided one, field by field, */
+
     /* with a stride of NFIELDS elements; every segment access adds the    */
     /* offset of the field, field_i elements, to the base address           */
     logic        segment_unit;
     logic        unit_stride, strided;
     logic [31:0] stride;
     logic [31:0] field_offset;
+
+    /* Indexed accesses: each pass covers the elements of one register of */
+    /* the wider of the data and the offsets; the narrower stays on one    */
+    /* register for 2 or 4 passes, at slice reg_count of it                */
+    logic indexed;
+    logic index_wider, index_narrower;
+    vew_e pass_width;
+
+    /* The slice is reg_count modulo the ratio of the two EEWs, 2 or 4 */
+    logic [1:0]              slice;
+    logic [$bits(VLENB)-1:0] slice_base;
+    logic [$bits(VLENB)-1:0] index_position, data_position;
 
     assign segment_unit = VSegmentEnable && (addrMode == UNIT_STRIDED) && (segment_nf_i != '0);
     assign unit_stride  = (addrMode == UNIT_STRIDED) && !segment_unit;
@@ -106,13 +119,6 @@ module vectorLSU
             stride = stride_i;
     end
 
-    /* Indexed accesses: each pass covers the elements of one register of */
-    /* the wider of the data and the offsets; the narrower stays on one    */
-    /* register for 2 or 4 passes, at slice reg_count of it                */
-    logic indexed;
-    logic index_wider, index_narrower;
-    vew_e pass_width;
-
     assign indexed        = VIndexedMemEnable && (addrMode == INDEXED);
     assign index_wider    = indexed && (index_width > data_width);
     assign index_narrower = indexed && (index_width < data_width);
@@ -125,11 +131,6 @@ module vectorLSU
     end
 
     assign elementsPerRegister = VLENB >> pass_width;
-
-    /* The slice is reg_count modulo the ratio of the two EEWs, 2 or 4 */
-    logic [1:0]              slice;
-    logic [$bits(VLENB)-1:0] slice_base;
-    logic [$bits(VLENB)-1:0] index_position, data_position;
 
     always_comb begin
         if (!index_wider && !index_narrower)
@@ -397,6 +398,8 @@ module vectorLSU
     /* Mask bit of a strided or indexed element: element                */
     /* elementsProcessedRegister of pass alu_step, at the pass EEW */
     logic mask_pass;
+    logic [4:0] shift_amount;
+
     always_comb begin
         unique case (pass_width)
             EW8:     mask_pass = mask_sew8 [alu_step][elementsProcessedRegister];
@@ -404,7 +407,6 @@ module vectorLSU
             default: mask_pass = mask_sew32[alu_step][elementsProcessedRegister];
         endcase
     end
-    logic [4:0] shift_amount;
 
     always_comb begin
         if (unit_stride) begin

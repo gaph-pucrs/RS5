@@ -48,7 +48,6 @@ module vectorReductions
     input  logic [7:0][(VLENB/2)-1:0]  mask_sew16,
     input  logic [7:0][(VLENB/4)-1:0]  mask_sew32,
 
-
     output logic                       hold_o,
     output logic [31:0]                result_o
 );
@@ -101,7 +100,9 @@ module vectorReductions
     // *********************************
     // Operands Control
     // *********************************
+
     /* verilator lint_off UNUSEDSIGNAL */
+
     /* The 8 and 16 bit views are not used with VMultiCycleReductions = 1 */
     logic [(VLENB)  -1:0][ 7:0] first_operand_8b;
     logic [(VLENB/2)-1:0][15:0] first_operand_16b;
@@ -123,6 +124,7 @@ module vectorReductions
     // *********************************
     // Mask of this pass
     // *********************************
+
     logic [ VLENB   -1:0] mask_8b;
     logic [(VLENB/2)-1:0] mask_16b;
     logic [(VLENB/4)-1:0] mask_32b;
@@ -157,6 +159,7 @@ module vectorReductions
     // *********************************
     //  SUM
     // *********************************
+
     if (VRedSumEnable && !VMultiCycleReductions) begin : v_redsum_gen_on
         logic [ 7:0] result_redsum_8b;
         logic [15:0] result_redsum_16b;
@@ -207,6 +210,7 @@ module vectorReductions
         // *********************************
         //  Sew Demux
         // *********************************
+
         always_comb begin
             unique case (vsew)
                 EW8: begin
@@ -228,8 +232,10 @@ module vectorReductions
     // *********************************
     //  LOGIC
     // *********************************
+
     if (VRedLogicEnable && !VMultiCycleReductions) begin : v_redlogic_gen_on
         /* AND, OR and XOR are bitwise, so the 8 and 16 bit reductions run on */
+
         /* the 32 bit trees: each inactive element takes the identity of its  */
         /* operation, the accumulator goes in the low SEW bits of word 0 with */
         /* the identity above, and the 32 bit result is folded to SEW at the  */
@@ -239,6 +245,13 @@ module vectorReductions
         logic [VLEN-1:0]  active_bits;
         logic [VLEN-1:0]  inverted_operand;
         logic [31:0]      sew_bits;
+
+        logic [(VLENB/4)-1:0][31:0] and_operand;
+        logic [(VLENB/4)-1:0][31:0] xor_operand;
+        logic [31:0]                and_accumulator;
+        logic [31:0]                xor_accumulator;
+        logic [31:0]                result_and_32b;
+        logic [31:0]                result_xor_32b;
 
         always_comb begin
             for (int i = 0; i < VLENB; i++) begin
@@ -260,13 +273,6 @@ module vectorReductions
         end
 
         assign inverted_operand = first_operand ^ {VLEN{vctrl_i.red_or}};
-
-        logic [(VLENB/4)-1:0][31:0] and_operand;
-        logic [(VLENB/4)-1:0][31:0] xor_operand;
-        logic [31:0]                and_accumulator;
-        logic [31:0]                xor_accumulator;
-        logic [31:0]                result_and_32b;
-        logic [31:0]                result_xor_32b;
 
         always_comb begin
             for (int i = 0; i < VLENB/4; i++) begin
@@ -309,6 +315,7 @@ module vectorReductions
         // *********************************
         //  Fold to SEW
         // *********************************
+
         logic [31:0] result_and_folded;
 
         always_comb begin
@@ -344,8 +351,10 @@ module vectorReductions
     // *********************************
     //  MIN-MAX
     // *********************************
+
     if (VRedMinMaxEnable && !VMultiCycleReductions) begin : v_redminmax_gen_on
         /* One minu tree per width covers the four operations: flipping the */
+
         /* MSB of each element turns the signed order into the unsigned     */
         /* one, and inverting every bit turns max into min                  */
         /* (max(a,b) = ~min(~a,~b)). The same XOR pattern goes into the     */
@@ -353,6 +362,17 @@ module vectorReductions
         /* identity of the inactive elements ('1 for minu) is the right one */
         /* after the transform.                                             */
         logic [31:0] minmax_pattern;
+
+        logic [VLEN-1:0] minmax_operand;
+        logic [31:0]     minmax_accumulator;
+
+        logic [(VLENB)  -1:0][ 7:0] minmax_operand_8b;
+        logic [(VLENB/2)-1:0][15:0] minmax_operand_16b;
+        logic [(VLENB/4)-1:0][31:0] minmax_operand_32b;
+
+        logic [ 7:0] result_minu_8b;
+        logic [15:0] result_minu_16b;
+        logic [31:0] result_minu_32b;
 
         always_comb begin
             unique case (vsew)
@@ -362,15 +382,8 @@ module vectorReductions
             endcase
         end
 
-        logic [VLEN-1:0] minmax_operand;
-        logic [31:0]     minmax_accumulator;
-
         assign minmax_operand     = first_operand  ^ {(VLEN/32){minmax_pattern}};
         assign minmax_accumulator = second_operand ^ minmax_pattern;
-
-        logic [(VLENB)  -1:0][ 7:0] minmax_operand_8b;
-        logic [(VLENB/2)-1:0][15:0] minmax_operand_16b;
-        logic [(VLENB/4)-1:0][31:0] minmax_operand_32b;
 
         always_comb begin
             for (int i = 0; i < VLENB; i++) begin
@@ -383,10 +396,6 @@ module vectorReductions
                 minmax_operand_32b[i] = minmax_operand[(32*i)+:32];
             end
         end
-
-        logic [ 7:0] result_minu_8b;
-        logic [15:0] result_minu_16b;
-        logic [31:0] result_minu_32b;
 
         vectorReductionTree #(
             .SEW                   (8),
@@ -433,6 +442,7 @@ module vectorReductions
         // *********************************
         //  Sew Demux and inverse transform
         // *********************************
+
         always_comb begin
             unique case (vsew)
                 EW8:     result_redminmax = {24'b0, result_minu_8b  ^ minmax_pattern[7:0]};
@@ -448,7 +458,9 @@ module vectorReductions
     // *********************************
     //  MULTI-CYCLE
     // *********************************
+
     /* The source register is reduced 32 bits per cycle: each step combines */
+
     /* one 32 bit chunk of first_operand, element by element, into a 32 bit */
     /* accumulator, and after the last chunk the accumulator is folded to   */
     /* one element (2 steps with SEW = 8, 1 with SEW = 16). The accumulator */
@@ -466,6 +478,23 @@ module vectorReductions
         logic [STEP_BITS-1:0] step;
         logic [STEP_BITS-1:0] last_step;
         logic                 last_cycle;
+
+        /* Operation */
+        logic [2:0] boundary;
+        logic [7:0] pattern_8b;
+        logic [15:0] pattern_16b;
+        logic [31:0] pattern, identity, sew_bits;
+
+        /* Active elements of the chunk of this step, one bit per byte */
+        logic [3:0]  active_byte;
+        logic [31:0] active_bits;
+
+        /* Operands of the step */
+        logic [31:0] accumulator, initial_value, chunk, chunk_operand, fold_operand;
+        logic [31:0] operand_a, operand_b, step_result;
+
+        /* Element by element operation on the 32 bits */
+        logic [31:0] sum, smaller;
 
         always_comb begin
             unique case (vsew)
@@ -486,12 +515,6 @@ module vectorReductions
             else
                 step <= '0;
         end
-
-        /* Operation */
-        logic [2:0] boundary;
-        logic [7:0] pattern_8b;
-        logic [15:0] pattern_16b;
-        logic [31:0] pattern, identity, sew_bits;
 
         assign identity = {32{vctrl_i.red_and || vctrl_i.red_minmax}};
 
@@ -518,10 +541,6 @@ module vectorReductions
             endcase
         end
 
-        /* Active elements of the chunk of this step, one bit per byte */
-        logic [3:0]  active_byte;
-        logic [31:0] active_bits;
-
         always_comb begin
             for (int j = 0; j < 4; j++) begin
                 unique case (vsew)
@@ -533,10 +552,6 @@ module vectorReductions
             end
         end
 
-        /* Operands of the step */
-        logic [31:0] accumulator, initial_value, chunk, chunk_operand, fold_operand;
-        logic [31:0] operand_a, operand_b, step_result;
-
         assign chunk         = (step < CHUNKS) ? first_operand_32b[step[STEP_BITS-1:0]] : '0;
         assign chunk_operand = ((chunk ^ pattern) & active_bits) | (identity & ~active_bits);
         assign initial_value = ((second_operand ^ pattern) & sew_bits) | (identity & ~sew_bits);
@@ -544,9 +559,6 @@ module vectorReductions
 
         assign operand_a = (step == '0)     ? initial_value : accumulator;
         assign operand_b = (step < CHUNKS)  ? chunk_operand : fold_operand;
-
-        /* Element by element operation on the 32 bits */
-        logic [31:0] sum, smaller;
 
         assign sum     = (VRedSumEnable)    ? simd_add(operand_a, operand_b, boundary)     : '0;
         assign smaller = (VRedMinMaxEnable) ? simd_minu(operand_a, operand_b, boundary, vsew) : '0;

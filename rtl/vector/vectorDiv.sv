@@ -52,14 +52,6 @@ module vectorDiv
     /* boundary[k]: bytes k and k+1 belong to different elements */
     logic [2:0] boundary;
 
-    always_comb begin
-        unique case (vsew_i)
-            EW8:     boundary = 3'b111;
-            EW16:    boundary = 3'b010;
-            default: boundary = 3'b000;
-        endcase
-    end
-
     /* Each bit of a byte flag replicated to the bytes of its element, by */
     /* AND of the bytes (element_all) or by the flag of its top byte      */
     function automatic logic [3:0] element_all(input logic [3:0] f, input vew_e sew);
@@ -104,6 +96,14 @@ module vectorDiv
         return {sum[34:27], sum[25:18], sum[16:9], sum[7:0]};
     endfunction
 
+    always_comb begin
+        unique case (vsew_i)
+            EW8:     boundary = 3'b111;
+            EW16:    boundary = 3'b010;
+            default: boundary = 3'b000;
+        endcase
+    end
+
 //////////////////////////////////////////////////////////////////////////////
 // Special cases, from the inputs as in div.sv
 //////////////////////////////////////////////////////////////////////////////
@@ -112,6 +112,10 @@ module vectorDiv
     logic [3:0] b_zero_byte, b_one_byte, b_ones_byte, a_min_byte;
     logic [3:0] sign_a, sign_b;
     logic [3:0] divide_by_zero, divide_by_one, overflow;
+
+    /* Per byte, for the element the byte belongs to */
+    logic [3:0] b_one;
+    logic [3:0] a_min;
 
     always_comb begin
         for (int k = 0; k < 3; k++)
@@ -123,10 +127,6 @@ module vectorDiv
             a_min_byte [k] = (first_operand_i [(8*k)+:8] == 8'h80);
         end
     end
-
-    /* Per byte, for the element the byte belongs to */
-    logic [3:0] b_one;
-    logic [3:0] a_min;
 
     always_comb begin
         unique case (vsew_i)
@@ -148,9 +148,11 @@ module vectorDiv
     assign sign_a         = element_top({first_operand_i [31], first_operand_i [23],
                                          first_operand_i [15], first_operand_i [7]}, vsew_i)
                           & {4{signed_i}};
+
     assign sign_b         = element_top({second_operand_i[31], second_operand_i[23],
                                          second_operand_i[15], second_operand_i[7]}, vsew_i)
                           & {4{signed_i}};
+
     assign divide_by_zero = element_all(b_zero_byte, vsew_i);
     assign divide_by_one  = b_one;
     assign overflow       = element_all(b_ones_byte, vsew_i) & a_min & {4{signed_i}};
@@ -160,6 +162,7 @@ module vectorDiv
 //////////////////////////////////////////////////////////////////////////////
 
     /* The accumulator has SEW+1 bits per element, kept in a field of     */
+
     /* 10 bits per byte of the element (bits above SEW+1 stay zero); the  */
     /* top bit of the field is the sign of the difference.                */
     logic [39:0] acc, next_acc;
@@ -170,6 +173,17 @@ module vectorDiv
     logic [39:0] diff;
     logic [3:0]  fits;      /* per byte: acc >= b in its element */
 
+    /* acc - b per element: acc + ~b + 1, one carry chain with separators */
+    /* verilator lint_off UNUSEDSIGNAL */
+    logic [42:0] diff_sum;   /* the separator bits are dropped */
+    /* verilator lint_on UNUSEDSIGNAL */
+    logic [39:0] b_inv;
+    logic [2:0]  sep_b;
+
+    /* First shift: the top bit of each element of |a| enters the accumulator */
+    logic [39:0] init_acc;
+    logic [31:0] init_quo;
+
     always_comb begin
         b_field = '0;
         unique case (vsew_i)
@@ -179,19 +193,13 @@ module vectorDiv
         endcase
     end
 
-    /* acc - b per element: acc + ~b + 1, one carry chain with separators */
-    /* verilator lint_off UNUSEDSIGNAL */
-    logic [42:0] diff_sum;   /* the separator bits are dropped */
-    /* verilator lint_on UNUSEDSIGNAL */
-    logic [39:0] b_inv;
-    logic [2:0]  sep_b;
-
     assign b_inv = ~b_field;
     assign sep_b = boundary;
 
     assign diff_sum = {acc[39:30],   1'b1,     acc[29:20],   1'b1,     acc[19:10],   1'b1,     acc[9:0]}
                     + {b_inv[39:30], sep_b[2], b_inv[29:20], sep_b[1], b_inv[19:10], sep_b[0], b_inv[9:0]}
                     + 43'd1;
+
     assign diff     = {diff_sum[42:33], diff_sum[31:22], diff_sum[20:11], diff_sum[9:0]};
 
     assign fits = ~element_top({diff[39], diff[29], diff[19], diff[9]}, vsew_i);
@@ -219,10 +227,6 @@ module vectorDiv
             end
         endcase
     end
-
-    /* First shift: the top bit of each element of |a| enters the accumulator */
-    logic [39:0] init_acc;
-    logic [31:0] init_quo;
 
     always_comb begin
         init_acc = '0;

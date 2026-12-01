@@ -95,6 +95,23 @@ module vectorMask
 
     /* vfirst counts the bits before the first active set bit, vid every bit */
     logic [VLEN-1:0] count_source;
+
+    /* The part of the current destination register, zero above its elements */
+    logic [2:0]          part_index;
+    logic [PartBits-1:0] part;
+
+    /* part_count[i] is the number of set bits of the part at index i or */
+    /* below: a prefix sum in log2(PartBits) levels, as the prefix OR     */
+    logic [PartCountW-1:0] part_count [PartBits];
+
+    /* Count of the parts already walked: cleared between instructions */
+    logic [CountW-1:0] base;
+    logic [CountW-1:0] total;
+
+    /* viota and vid: element i gets base + the count below it, at SEW */
+    logic [CountW-1:0] element_count [PartBits];
+    logic [VLEN-1:0]   result_count;
+
     always_comb begin
         unique case (mask_op_i)
             MB_FIRST: count_source = ~before_incl;
@@ -102,10 +119,6 @@ module vectorMask
             default:  count_source = set_bits;
         endcase
     end
-
-    /* The part of the current destination register, zero above its elements */
-    logic [2:0]          part_index;
-    logic [PartBits-1:0] part;
 
     assign part_index = part_index_i;
 
@@ -118,9 +131,6 @@ module vectorMask
         endcase
     end
 
-    /* part_count[i] is the number of set bits of the part at index i or */
-    /* below: a prefix sum in log2(PartBits) levels, as the prefix OR     */
-    logic [PartCountW-1:0] part_count [PartBits];
     always_comb begin
         for (int i = 0; i < PartBits; i++)
             part_count[i] = PartCountW'(part[i]);
@@ -132,10 +142,6 @@ module vectorMask
         end
     end
 
-    /* Count of the parts already walked: cleared between instructions */
-    logic [CountW-1:0] base;
-    logic [CountW-1:0] total;
-
     assign total = base + CountW'(part_count[PartBits-1]);
 
     always_ff @(posedge clk or negedge reset_n) begin
@@ -146,10 +152,6 @@ module vectorMask
         else if (!stall)
             base <= total;
     end
-
-    /* viota and vid: element i gets base + the count below it, at SEW */
-    logic [CountW-1:0] element_count [PartBits];
-    logic [VLEN-1:0]   result_count;
 
     always_comb begin
         element_count[0] = base;
@@ -185,6 +187,7 @@ module vectorMask
 //////////////////////////////////////////////////////////////////////////////
 
     /* Registered like the lane results: the vector unit writes it after */
+
     /* the cycle that computes it                                        */
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin

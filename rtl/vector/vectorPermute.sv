@@ -66,6 +66,9 @@ module vectorPermute
     /* Element counter: up to VLEN elements (SEW = 8, LMUL = 8) */
     localparam int ELEM_BITS = $clog2(VLEN) + 1;
 
+    /* Elements in the group */
+    logic [ELEM_BITS-1:0] vlmax;
+
     /* The element of width ew at byte byte_pos of data (aligned to ew), */
     /* zero-extended                                                     */
     function automatic logic [31:0] element_at(logic [VLEN-1:0] data, logic [BYTE_BITS-1:0] byte_pos, vew_e ew);
@@ -94,8 +97,6 @@ module vectorPermute
         return replicated;
     endfunction
 
-    /* Elements in the group */
-    logic [ELEM_BITS-1:0] vlmax;
     always_comb begin
         unique case (vlmul)
             LMUL_2:   vlmax = (VLENB >> vsew) << 1;
@@ -113,6 +114,7 @@ module vectorPermute
 //////////////////////////////////////////////////////////////////////////////
 
     /* P_GATHER runs the three stages over the elements: the index is read  */
+
     /* (stage 0), the source element is read (stage 1) and written to vd or */
     /* kept for vrgather.vx and .vi (stage 2). vcompress is a gather of     */
     /* element i, active when bit i of vs1 is set, to element j of vd, the  */
@@ -197,9 +199,17 @@ module vectorPermute
     logic [BYTE_BITS+4:0]      index_bytes;
     logic [31:0]               index;
 
+    /* The destination element of vcompress */
+    logic [ELEM_BITS-1:0] compress_count;
+
+    logic [31:0]          stage1_index;
+    logic [ELEM_BITS-1:0] stage1_elem;
+    logic                 stage1_active;
+
     /* vrgatherei16 has 16-bit indices */
     assign index_ew    = gather_ei16_i ? EW16 : vsew;
     assign index_bytes = stage0_elem << index_ew;
+
     /* The mask of vcompress is the single register vs1 */
     always_comb begin
         if (compress_i)
@@ -219,9 +229,6 @@ module vectorPermute
             index = op1_scalar_i;
     end
 
-    /* The destination element of vcompress */
-    logic [ELEM_BITS-1:0] compress_count;
-
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n)
             compress_count <= '0;
@@ -230,10 +237,6 @@ module vectorPermute
         else if (stage0_fire && compress_i && vs1_data_i[stage0_elem])
             compress_count <= compress_count + 1'b1;
     end
-
-    logic [31:0]          stage1_index;
-    logic [ELEM_BITS-1:0] stage1_elem;
-    logic                 stage1_active;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
@@ -262,14 +265,14 @@ module vectorPermute
 
     logic [BYTE_BITS+4:0] source_bytes;
 
-    assign source_bytes = stage1_index << vsew;
-    assign vs2_addr_o   = rs2 + source_bytes[BYTE_BITS+:5];
-
     logic [VLEN-1:0]      stage2_data;
     logic [BYTE_BITS-1:0] stage2_byte;
     logic                 stage2_zero;
     logic [ELEM_BITS-1:0] stage2_elem;
     logic                 stage2_active;
+
+    assign source_bytes = stage1_index << vsew;
+    assign vs2_addr_o   = rs2 + source_bytes[BYTE_BITS+:5];
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
@@ -299,6 +302,8 @@ module vectorPermute
     logic [31:0]          element;
     logic [BYTE_BITS+4:0] dest_bytes;
 
+    logic [31:0] element_r;
+
     always_comb begin
         if (stage2_zero)
             element = '0;
@@ -315,8 +320,6 @@ module vectorPermute
             write_enable_o[b] = stage2_valid && stage2_active && writes_vd
                              && ((b >> vsew) == (dest_bytes[BYTE_BITS-1:0] >> vsew));
     end
-
-    logic [31:0] element_r;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n)

@@ -37,6 +37,7 @@ module vectorReductionTree
     // *********************************
     //  SINGLE-CYCLE
     // *********************************
+
     logic [ELEMENTS_PER_REG-1:0][SEW-1:0] result [STAGES:0];
 
     assign result_o = {result[STAGES][0]};

@@ -107,7 +107,6 @@ module vectorLane
         end
 
         assign hold_llen = cycle < ELEMENTS_PER_LANE-1 && enable_i ;
-
     end
     else begin : gen_lane_off
         assign cycle     = 1'b0;
@@ -145,6 +144,7 @@ module vectorLane
 //////////////////////////////////////////////////////////////////////////////
 
     /* Always present: the mask logical instructions, which have no class */
+
     /* parameter, use them too. vmandn and vmorn invert the second        */
     /* operand, vmnand, vmnor and vmxnor the result                       */
     logic [31:0] result_and;
@@ -226,15 +226,6 @@ module vectorLane
     logic [1:0] equal_16b, greater_than_16b, greater_than_signed_16b, result_comparison_16b;
     logic       equal_32b, greater_than_32b, greater_than_signed_32b, result_comparison_32b;
 
-    /* Equality by bytes; the 16- and 32-bit results are built from them */
-    always_comb begin
-        for (int i = 0; i < 4; i++)
-            equal_8b[i] = first_operand[(8*i)+:8] == second_operand[(8*i)+:8];
-        for (int i = 0; i < 2; i++)
-            equal_16b[i] = &equal_8b[(2*i)+:2];
-        equal_32b = &equal_8b;
-    end
-
     /* Carry-out of each element, from the adder below. The magnitude      */
     /* compares and min/max subtract (a + ~b + 1), so carry-out = a >=u b. */
     /* vmadc writes it and vmsbc its inverse, the borrow-out.              */
@@ -248,6 +239,19 @@ module vectorLane
     logic [3:0] gt_8b;
     logic [1:0] gt_16b;
     logic       gt_32b;
+
+    /* v0 is the carry-in of vmadc/vmsbc, not a mask, so it is not ANDed */
+    /* in as for the compares                                            */
+    logic       is_vmadc, is_vmsbc;
+
+    /* Equality by bytes; the 16- and 32-bit results are built from them */
+    always_comb begin
+        for (int i = 0; i < 4; i++)
+            equal_8b[i] = first_operand[(8*i)+:8] == second_operand[(8*i)+:8];
+        for (int i = 0; i < 2; i++)
+            equal_16b[i] = &equal_8b[(2*i)+:2];
+        equal_32b = &equal_8b;
+    end
 
     always_comb begin
         if (vctrl_i.cmp_signed) begin
@@ -264,10 +268,6 @@ module vectorLane
         result_comparison_16b = ((equal_16b & {2{vctrl_i.cmp_use_eq}}) | (gt_16b & {2{vctrl_i.cmp_use_gt}})) ^ {2{vctrl_i.cmp_invert}};
         result_comparison_32b = ((equal_32b &    vctrl_i.cmp_use_eq  ) | (gt_32b &    vctrl_i.cmp_use_gt  )) ^    vctrl_i.cmp_invert;
     end
-
-    /* v0 is the carry-in of vmadc/vmsbc, not a mask, so it is not ANDed */
-    /* in as for the compares                                            */
-    logic       is_vmadc, is_vmsbc;
 
     assign is_vmadc = VCarryEnable && vctrl_i.vmadc;
     assign is_vmsbc = VCarryEnable && vctrl_i.vmsbc;
@@ -357,6 +357,7 @@ module vectorLane
 //////////////////////////////////////////////////////////////////////////////
 // Multiplication 32 bits
 //////////////////////////////////////////////////////////////////////////////
+
     logic [31:0] mult_op_a_32b;
     logic [31:0] mult_op_b_32b;
     logic [31:0] mult_result_32b;
@@ -405,6 +406,7 @@ module vectorLane
 //////////////////////////////////////////////////////////////////////////////
 // Multiplication 16 bits
 //////////////////////////////////////////////////////////////////////////////
+
     logic [15:0]      mult_op_a_16b;
     logic [15:0]      mult_op_b_16b;
     logic [1:0][31:0] mult_result_16b;
@@ -434,6 +436,7 @@ module vectorLane
 //////////////////////////////////////////////////////////////////////////////
 // Multiplication 8 bits
 //////////////////////////////////////////////////////////////////////////////
+
     logic [3:0][15:0] mult_result_8b;
 
     assign mult_result_8b[0] = {mult_result_32b   [15:0]};
@@ -455,12 +458,14 @@ module vectorLane
 //////////////////////////////////////////////////////////////////////////////
 // Multiplication Demux
 //////////////////////////////////////////////////////////////////////////////
+
     logic [63:0] result_mult;
     logic [31:0] result_mult_r;
     logic [31:0] third_operand_r;
 
     /* vsmul keeps the product shifted right by SEW - 1 */
     logic        fixed_mul;
+
     assign fixed_mul = VFixedPointEnable && vctrl_i.fixed_mul;
 
     always_comb begin
@@ -548,6 +553,12 @@ module vectorLane
     logic [ 8:0] result_add_bytes[3:0];
     logic [31:0] result_add;
 
+    /* Carry-in of the element that starts at each byte: 1 for a        */
+    /* subtraction, and for vadc/vsbc the element's v0 bit as carry, or */
+    /* its inverse as borrow (a + ~b + ~bin = a - b - bin)              */
+    logic [3:0] elem_v0;
+    logic [3:0] elem_cin;
+
     /* vrsub swaps the addends; the multiply-add adds the product to, or */
     /* subtracts it from, vd or vs2                                     */
     always_comb begin
@@ -570,12 +581,6 @@ module vectorLane
 
     /* A subtraction inverts the second addend; its +1 is the carry-in */
     assign summand_2 = vctrl_i.is_sub ? ~subtraend : summand_2_int;
-
-    /* Carry-in of the element that starts at each byte: 1 for a        */
-    /* subtraction, and for vadc/vsbc the element's v0 bit as carry, or */
-    /* its inverse as borrow (a + ~b + ~bin = a - b - bin)              */
-    logic [3:0] elem_v0;
-    logic [3:0] elem_cin;
 
     always_comb begin
         for (int i = 0; i < 4; i++) begin
@@ -681,6 +686,7 @@ module vectorLane
 //////////////////////////////////////////////////////////////////////////////
 
     /* The fixed-point instructions keep the adder output in result_r, as  */
+
     /* the others do, and for each element the bit SEW of its sum at SEW+1 */
     /* bits (top) and its rounding increment. They are rounded and         */
     /* saturated after the register, in the cycle of the write, so the     */
@@ -688,16 +694,54 @@ module vectorLane
     /* kept in every byte of its element.                                  */
     if (VFixedPointEnable) begin : v_fixed_point_gen_on
         /* The rounding increment of v >> d by vxrm (rnu, rne, rdn, rod), */
+
+        /* vssrl, vssra, vnclipu and vnclip, each element by its shift amount */
+        logic [3:0] increment_shift;
+
+        /* vsmul, d = SEW - 1: the product rounds by p[SEW-1], p[SEW-2] and */
+        /* the OR of the bits below, and overflows only as the product of  */
+        /* two most negative values, when its two upper bits differ        */
+        logic [3:0] increment_mul, overflow_mul;
+
+        /* top = ext(summand_1) + ext(summand_2) + carry-out at bit SEW: the */
+        /* operands are sign-extended by the signed instructions; the       */
+        /* inverted subtraend of an unsigned subtraction extends with 1     */
+        logic [3:0] top, increment;
+
+        logic [LLEN/8-1:0] top_r, increment_r;
+        logic              fixed_r, saturate_r, average_r, clip_r, mul_r, signed_r, sub_r;
+        vew_e              vsew_r;
+
+        /* vaadd* and vasub* shift {top, sum} right by one; vsmul takes the */
+        /* product shifted by the multiplier demux; they and the shifts add */
+        /* the increment                                                    */
+        logic [LLEN-1:0] rounded;
+
+        /* vnclipu and vnclip compute at 2*SEW: the rounded element is out */
+        /* of range of SEW when its upper half is not zero (unsigned) or   */
+        /* not the extension of the sign of its lower half (signed)        */
+        logic [LLEN/8-1:0] clip_overflow, clip_negative;
+
+        /* The saturating instructions saturate when the sum overflows:    */
+        /* unsigned, when top is set (carry-out of an addition, borrow of  */
+        /* a subtraction), to all ones (addition) or zero (subtraction);   */
+        /* signed, when top differs from the sign of the sum, to the       */
+        /* largest positive (top clear) or negative value. The clips       */
+        /* saturate the lower half to the largest value of SEW of its      */
+        /* sign, and vsmul to the largest positive value                   */
+        logic [LLEN-1:0]   result_fixed;
+        logic [LLEN/8-1:0] saturated;
+
         /* from v[d], v[d-1] and the OR of v[d-2:0]                        */
         function automatic logic round_increment(logic [1:0] vxrm, logic bit_d, logic bit_d1, logic sticky);
-            logic increment;
+            logic round_up;
             unique case (vxrm)
-                2'd0:    increment = bit_d1;
-                2'd1:    increment = bit_d1 && (sticky || bit_d);
-                2'd2:    increment = 1'b0;
-                default: increment = !bit_d && (bit_d1 || sticky);
+                2'd0:    round_up = bit_d1;
+                2'd1:    round_up = bit_d1 && (sticky || bit_d);
+                2'd2:    round_up = 1'b0;
+                default: round_up = !bit_d && (bit_d1 || sticky);
             endcase
-            return increment;
+            return round_up;
         endfunction
 
         /* The first and the most significant byte of the element of byte b */
@@ -723,16 +767,13 @@ module vectorLane
 
         /* The rounding increment of x >> d, from the bits shifted out */
         function automatic logic shift_increment(logic [1:0] vxrm, logic [31:0] x, logic [4:0] d);
-            logic increment;
+            logic round_up;
             if (d == '0)
-                increment = 1'b0;
+                round_up = 1'b0;
             else
-                increment = round_increment(vxrm, x[d], x[d-1], (x & ((32'd1 << (d-1)) - 1)) != '0);
-            return increment;
+                round_up = round_increment(vxrm, x[d], x[d-1], (x & ((32'd1 << (d-1)) - 1)) != '0);
+            return round_up;
         endfunction
-
-        /* vssrl, vssra, vnclipu and vnclip, each element by its shift amount */
-        logic [3:0] increment_shift;
 
         always_comb begin
             unique case (vsew)
@@ -746,11 +787,6 @@ module vectorLane
                     increment_shift = {4{shift_increment(vxrm_i, first_operand, second_operand[4:0])}};
             endcase
         end
-
-        /* vsmul, d = SEW - 1: the product rounds by p[SEW-1], p[SEW-2] and */
-        /* the OR of the bits below, and overflows only as the product of  */
-        /* two most negative values, when its two upper bits differ        */
-        logic [3:0] increment_mul, overflow_mul;
 
         always_comb begin
             unique case (vsew)
@@ -770,11 +806,6 @@ module vectorLane
                 end
             endcase
         end
-
-        /* top = ext(summand_1) + ext(summand_2) + carry-out at bit SEW: the */
-        /* operands are sign-extended by the signed instructions; the       */
-        /* inverted subtraend of an unsigned subtraction extends with 1     */
-        logic [3:0] top, increment;
 
         always_comb begin
             for (int unsigned b = 0; b < 4; b++) begin
@@ -805,10 +836,6 @@ module vectorLane
             end
         end
 
-        logic [LLEN/8-1:0] top_r, increment_r;
-        logic              fixed_r, saturate_r, average_r, clip_r, mul_r, signed_r, sub_r;
-        vew_e              vsew_r;
-
         always_ff @(posedge clk or negedge reset_n) begin
             if (!reset_n) begin
                 top_r       <= '0;
@@ -835,11 +862,6 @@ module vectorLane
                 vsew_r      <= vsew;
             end
         end
-
-        /* vaadd* and vasub* shift {top, sum} right by one; vsmul takes the */
-        /* product shifted by the multiplier demux; they and the shifts add */
-        /* the increment                                                    */
-        logic [LLEN-1:0] rounded;
 
         always_comb begin
             logic carry;
@@ -869,11 +891,6 @@ module vectorLane
                 rounded[(8*b)+:8] = sum[7:0];
             end
         end
-
-        /* vnclipu and vnclip compute at 2*SEW: the rounded element is out */
-        /* of range of SEW when its upper half is not zero (unsigned) or   */
-        /* not the extension of the sign of its lower half (signed)        */
-        logic [LLEN/8-1:0] clip_overflow, clip_negative;
 
         always_comb begin
             clip_overflow = '0;
@@ -907,16 +924,6 @@ module vectorLane
                 endcase
             end
         end
-
-        /* The saturating instructions saturate when the sum overflows:    */
-        /* unsigned, when top is set (carry-out of an addition, borrow of  */
-        /* a subtraction), to all ones (addition) or zero (subtraction);   */
-        /* signed, when top differs from the sign of the sum, to the       */
-        /* largest positive (top clear) or negative value. The clips       */
-        /* saturate the lower half to the largest value of SEW of its      */
-        /* sign, and vsmul to the largest positive value                   */
-        logic [LLEN-1:0]   result_fixed;
-        logic [LLEN/8-1:0] saturated;
 
         always_comb begin
             for (int unsigned b = 0; b < LLEN/8; b++) begin
