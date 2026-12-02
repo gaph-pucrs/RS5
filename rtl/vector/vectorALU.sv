@@ -239,11 +239,11 @@ module vectorALU
         ) u_vector_mask (
             .clk                (clk),
             .reset_n            (reset_n),
-            .stall              (stall),
+            .stall_i            (stall),
             .mask_op_i          (vctrl_i.mask_op),
             .unit_idle_i        (unit_idle_i),
             .part_index_i       (alu_step[2:0]),
-            .vsew               (vsew),
+            .vsew_i             (vsew),
             .source_i           (first_operand),
             .active_i           (mask_active),
             .result_o           (result_mask_bits),

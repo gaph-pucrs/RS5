@@ -39,14 +39,14 @@ module vectorMask
 ) (
     input  logic                clk,
     input  logic                reset_n,
-    input  logic                stall,
+    input  logic                stall_i,
 
     input  vmask_op_e           mask_op_i,
     /* The vector unit is not in V_EXEC */
     input  logic                unit_idle_i,
     /* Destination register of the group (alu_step, at most 7) */
     input  logic [2:0]          part_index_i,
-    input  vew_e                vsew,
+    input  vew_e                vsew_i,
     /* vs2 and its active bits (below vl and, when masked, set in v0) */
     input  logic [VLEN-1:0]     source_i,
     input  logic [VLEN-1:0]     active_i,
@@ -55,39 +55,38 @@ module vectorMask
     output logic [31:0]         result_scalar_o
 );
 
-    localparam int Levels = $clog2(VLEN);
+    localparam int LEVELS       = $clog2(VLEN);
     /* Source bits of one destination register: one per element at SEW = 8 */
-    localparam int PartBits   = VLEN/8;
-    localparam int PartLevels = $clog2(PartBits);
-    localparam int PartCountW = PartLevels + 1;
+    localparam int PART_BITS    = VLEN/8;
+    localparam int PART_LEVELS  = $clog2(PART_BITS);
+    localparam int PART_COUNT_W = PART_LEVELS + 1;
     /* Counts up to VLEN (vl <= VLEN) */
-    localparam int CountW     = Levels + 1;
+    localparam int COUNT_W      = LEVELS + 1;
 
 //////////////////////////////////////////////////////////////////////////////
 // Prefix OR (vmsbf, vmsif, vmsof, vfirst)
 //////////////////////////////////////////////////////////////////////////////
 
     logic [VLEN-1:0] set_bits;
-    logic [VLEN-1:0] before_incl;
-    logic [VLEN-1:0] before_excl;
+    logic [VLEN-1:0] set_at_or_below;
+    logic [VLEN-1:0] set_below;
 
     assign set_bits = source_i & active_i;
 
-    /* before_incl[i] is set when a source bit at index i or below is set:  */
-    /* a prefix OR in log2(VLEN) levels (Sklansky). At level s, each index  */
-    /* with bit s set takes the last index of the lower half of its block   */
-    /* of 2^(s+1), whose bit s is clear and is not updated at that level    */
+    /* set_at_or_below[i] is set when a source bit at index i or below is set: a prefix OR in log2(VLEN)
+     * levels (Sklansky). At level s, each index with bit s set takes the last index of the lower half of its
+     * block of 2^(s+1), whose bit s is clear and is not updated at that level */
     always_comb begin
-        before_incl = set_bits;
-        for (int s = 0; s < Levels; s++) begin
+        set_at_or_below = set_bits;
+        for (int s = 0; s < LEVELS; s++) begin
             for (int i = 0; i < VLEN; i++) begin
                 if (((i >> s) & 1) == 1)
-                    before_incl[i] = before_incl[i] | before_incl[((i >> s) << s) - 1];
+                    set_at_or_below[i] = set_at_or_below[i] | set_at_or_below[((i >> s) << s) - 1];
             end
         end
     end
 
-    assign before_excl = {before_incl[VLEN-2:0], 1'b0};
+    assign set_below = {set_at_or_below[VLEN-2:0], 1'b0};
 
 //////////////////////////////////////////////////////////////////////////////
 // Prefix count (vcpop, vfirst, viota, vid)
@@ -97,86 +96,83 @@ module vectorMask
     logic [VLEN-1:0] count_source;
 
     /* The part of the current destination register, zero above its elements */
-    logic [2:0]          part_index;
-    logic [PartBits-1:0] part;
+    logic [PART_BITS-1:0] part;
 
-    /* part_count[i] is the number of set bits of the part at index i or */
-    /* below: a prefix sum in log2(PartBits) levels, as the prefix OR     */
-    logic [PartCountW-1:0] part_count [PartBits];
+    /* part_count[i] is the number of set bits of the part at index i or below: a prefix sum in
+     * log2(PART_BITS) levels, as the prefix OR */
+    logic [PART_COUNT_W-1:0] part_count [PART_BITS];
 
     /* Count of the parts already walked: cleared between instructions */
-    logic [CountW-1:0] base;
-    logic [CountW-1:0] total;
+    logic [COUNT_W-1:0] base;
+    logic [COUNT_W-1:0] total;
 
     /* viota and vid: element i gets base + the count below it, at SEW */
-    logic [CountW-1:0] element_count [PartBits];
+    logic [COUNT_W-1:0] element_count [PART_BITS];
     logic [VLEN-1:0]   result_count;
 
     always_comb begin
         unique case (mask_op_i)
-            MB_FIRST: count_source = ~before_incl;
+            MB_FIRST: count_source = ~set_at_or_below;
             MB_ID:    count_source = '1;
             default:  count_source = set_bits;
         endcase
     end
 
-    assign part_index = part_index_i;
-
     always_comb begin
         part = '0;
-        unique case (vsew)
-            EW8:     part                 = count_source[(PartBits*part_index)+:PartBits];
-            EW16:    part[PartBits/2-1:0] = count_source[((PartBits/2)*part_index)+:PartBits/2];
-            default: part[PartBits/4-1:0] = count_source[((PartBits/4)*part_index)+:PartBits/4];
+        unique case (vsew_i)
+            EW8:     part                 = count_source[(PART_BITS*part_index_i)+:PART_BITS];
+            EW16:    part[PART_BITS/2-1:0] = count_source[((PART_BITS/2)*part_index_i)+:PART_BITS/2];
+            default: part[PART_BITS/4-1:0] = count_source[((PART_BITS/4)*part_index_i)+:PART_BITS/4];
         endcase
     end
 
     always_comb begin
-        for (int i = 0; i < PartBits; i++)
-            part_count[i] = PartCountW'(part[i]);
-        for (int s = 0; s < PartLevels; s++) begin
-            for (int i = 0; i < PartBits; i++) begin
+        for (int i = 0; i < PART_BITS; i++)
+            part_count[i] = PART_COUNT_W'(part[i]);
+        for (int s = 0; s < PART_LEVELS; s++) begin
+            for (int i = 0; i < PART_BITS; i++) begin
                 if (((i >> s) & 1) == 1)
                     part_count[i] = part_count[i] + part_count[((i >> s) << s) - 1];
             end
         end
     end
 
-    assign total = base + CountW'(part_count[PartBits-1]);
+    assign total = base + COUNT_W'(part_count[PART_BITS-1]);
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n)
             base <= '0;
         else if (unit_idle_i)
             base <= '0;
-        else if (!stall)
+        else if (!stall_i)
             base <= total;
     end
 
     always_comb begin
         element_count[0] = base;
-        for (int i = 1; i < PartBits; i++)
-            element_count[i] = base + CountW'(part_count[i-1]);
+        for (int i = 1; i < PART_BITS; i++)
+            element_count[i] = base + COUNT_W'(part_count[i-1]);
     end
 
     always_comb begin
         result_count = '0;
-        unique case (vsew)
+        unique case (vsew_i)
             EW8:
-                for (int i = 0; i < PartBits; i++)
+                for (int i = 0; i < PART_BITS; i++)
                     result_count[(8*i)+:8]   = 8'(element_count[i]);
             EW16:
-                for (int i = 0; i < PartBits/2; i++)
+                for (int i = 0; i < PART_BITS/2; i++)
                     result_count[(16*i)+:16] = 16'(element_count[i]);
             default:
-                for (int i = 0; i < PartBits/4; i++)
+                for (int i = 0; i < PART_BITS/4; i++)
                     result_count[(32*i)+:32] = 32'(element_count[i]);
         endcase
     end
 
     /* vfirst is -1 without an active set bit */
     always_comb begin
-        if (mask_op_i == MB_FIRST && !before_incl[VLEN-1])
+        if (mask_op_i == MB_FIRST && !set_at_or_below[VLEN-1])
             result_scalar_o = '1;
         else
             result_scalar_o = 32'(total);
@@ -186,17 +182,16 @@ module vectorMask
 // Result
 //////////////////////////////////////////////////////////////////////////////
 
-    /* Registered like the lane results: the vector unit writes it after */
-    /* the cycle that computes it                                        */
+    /* Registered like the lane results: the vector unit writes it after the cycle that computes it */
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
             result_o <= '0;
         end
         else begin
             unique case (mask_op_i)
-                MB_SBF:    result_o <= ~before_incl;
-                MB_SIF:    result_o <= ~before_excl;
-                MB_SOF:    result_o <=  before_incl & ~before_excl;
+                MB_SBF:    result_o <= ~set_at_or_below;
+                MB_SIF:    result_o <= ~set_below;
+                MB_SOF:    result_o <=  set_at_or_below & ~set_below;
                 MB_IOTA,
                 MB_ID:     result_o <= result_count;
                 default:   result_o <= '0;
