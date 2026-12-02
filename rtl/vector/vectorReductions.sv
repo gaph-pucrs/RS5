@@ -166,44 +166,41 @@ module vectorReductions
         logic [31:0] result_redsum_32b;
 
         vectorReductionTree #(
-            .SEW                   (8),
-            .VLEN                  (VLEN),
-            .ELEMENTS_PER_REG      (VLEN/8),
-            .RED_OP                (RED_SUM)
+            .SEW    (8),
+            .VLEN   (VLEN),
+            .RED_OP (RED_SUM)
         )   reduction_tree_sum_8b (
-            .first_operand (first_operand_8b),
-            .second_operand(second_operand[7:0]),
-            .vl            (vl),
-            .vm            (vm),
-            .mask          (mask_8b),
+            .elements_i    (first_operand_8b),
+            .accumulator_i (second_operand[7:0]),
+            .vl_i          (vl),
+            .vm_i          (vm),
+            .mask_i        (mask_8b),
             .result_o      (result_redsum_8b)
         );
 
         vectorReductionTree #(
-            .SEW                   (16),
-            .VLEN                  (VLEN),
-            .ELEMENTS_PER_REG      (VLEN/16),
-            .RED_OP                (RED_SUM)
+            .SEW    (16),
+            .VLEN   (VLEN),
+            .RED_OP (RED_SUM)
         )   reduction_tree_sum_16b (
-            .first_operand (first_operand_16b),
-            .second_operand(second_operand[15:0]),
-            .vl            (vl),
-            .vm            (vm),
-            .mask          (mask_16b),
+            .elements_i    (first_operand_16b),
+            .accumulator_i (second_operand[15:0]),
+            .vl_i          (vl),
+            .vm_i          (vm),
+            .mask_i        (mask_16b),
             .result_o      (result_redsum_16b)
         );
 
         vectorReductionTree #(
-            .SEW                   (32),
-            .VLEN                  (VLEN),
-            .ELEMENTS_PER_REG      (VLEN/32),
-            .RED_OP                (RED_SUM)
+            .SEW    (32),
+            .VLEN   (VLEN),
+            .RED_OP (RED_SUM)
         )   reduction_tree_sum_32b (
-            .first_operand (first_operand_32b),
-            .second_operand(second_operand[31:0]),
-            .vl            (vl),
-            .vm            (vm),
-            .mask          (mask_32b),
+            .elements_i    (first_operand_32b),
+            .accumulator_i (second_operand[31:0]),
+            .vl_i          (vl),
+            .vm_i          (vm),
+            .mask_i        (mask_32b),
             .result_o      (result_redsum_32b)
         );
 
@@ -285,30 +282,28 @@ module vectorReductions
         assign xor_accumulator =   second_operand                 & sew_bits;
 
         vectorReductionTree #(
-            .SEW                   (32),
-            .VLEN                  (VLEN),
-            .ELEMENTS_PER_REG      (VLEN/32),
-            .RED_OP                (RED_AND)
+            .SEW    (32),
+            .VLEN   (VLEN),
+            .RED_OP (RED_AND)
         )   reduction_tree_and (
-            .first_operand (and_operand),
-            .second_operand(and_accumulator),
-            .vl            (VLEN/32),
-            .vm            (1'b1),
-            .mask          ('1),
+            .elements_i    (and_operand),
+            .accumulator_i (and_accumulator),
+            .vl_i          (VLEN/32),
+            .vm_i          (1'b1),
+            .mask_i        ('1),
             .result_o      (result_and_32b)
         );
 
         vectorReductionTree #(
-            .SEW                   (32),
-            .VLEN                  (VLEN),
-            .ELEMENTS_PER_REG      (VLEN/32),
-            .RED_OP                (RED_XOR)
+            .SEW    (32),
+            .VLEN   (VLEN),
+            .RED_OP (RED_XOR)
         )   reduction_tree_xor (
-            .first_operand (xor_operand),
-            .second_operand(xor_accumulator),
-            .vl            (VLEN/32),
-            .vm            (1'b1),
-            .mask          ('1),
+            .elements_i    (xor_operand),
+            .accumulator_i (xor_accumulator),
+            .vl_i          (VLEN/32),
+            .vm_i          (1'b1),
+            .mask_i        ('1),
             .result_o      (result_xor_32b)
         );
 
@@ -398,44 +393,41 @@ module vectorReductions
         end
 
         vectorReductionTree #(
-            .SEW                   (8),
-            .VLEN                  (VLEN),
-            .ELEMENTS_PER_REG      (VLEN/8),
-            .RED_OP                (RED_MINU)
+            .SEW    (8),
+            .VLEN   (VLEN),
+            .RED_OP (RED_MINU)
         )   reduction_tree_minu_8b (
-            .first_operand (minmax_operand_8b),
-            .second_operand(minmax_accumulator[7:0]),
-            .vl            (vl),
-            .vm            (vm),
-            .mask          (mask_8b),
+            .elements_i    (minmax_operand_8b),
+            .accumulator_i (minmax_accumulator[7:0]),
+            .vl_i          (vl),
+            .vm_i          (vm),
+            .mask_i        (mask_8b),
             .result_o      (result_minu_8b)
         );
 
         vectorReductionTree #(
-            .SEW                   (16),
-            .VLEN                  (VLEN),
-            .ELEMENTS_PER_REG      (VLEN/16),
-            .RED_OP                (RED_MINU)
+            .SEW    (16),
+            .VLEN   (VLEN),
+            .RED_OP (RED_MINU)
         )   reduction_tree_minu_16b (
-            .first_operand (minmax_operand_16b),
-            .second_operand(minmax_accumulator[15:0]),
-            .vl            (vl),
-            .vm            (vm),
-            .mask          (mask_16b),
+            .elements_i    (minmax_operand_16b),
+            .accumulator_i (minmax_accumulator[15:0]),
+            .vl_i          (vl),
+            .vm_i          (vm),
+            .mask_i        (mask_16b),
             .result_o      (result_minu_16b)
         );
 
         vectorReductionTree #(
-            .SEW                   (32),
-            .VLEN                  (VLEN),
-            .ELEMENTS_PER_REG      (VLEN/32),
-            .RED_OP                (RED_MINU)
+            .SEW    (32),
+            .VLEN   (VLEN),
+            .RED_OP (RED_MINU)
         )   reduction_tree_minu_32b (
-            .first_operand (minmax_operand_32b),
-            .second_operand(minmax_accumulator),
-            .vl            (vl),
-            .vm            (vm),
-            .mask          (mask_32b),
+            .elements_i    (minmax_operand_32b),
+            .accumulator_i (minmax_accumulator),
+            .vl_i          (vl),
+            .vm_i          (vm),
+            .mask_i        (mask_32b),
             .result_o      (result_minu_32b)
         );
 

@@ -11,71 +11,65 @@
 
 `include "../RS5_pkg.sv"
 
-/* verilator lint_off WIDTHEXPAND */
-/* verilator lint_off WIDTHTRUNC */
 module vectorReductionTree
     import RS5_pkg::*;
 #(
-    parameter int      SEW                   = 8,
-    parameter int      VLEN                  = 64,
-    parameter int      ELEMENTS_PER_REG      = 8,
-    parameter red_op_e RED_OP                = RED_SUM
+    parameter int      SEW    = 8,
+    parameter int      VLEN   = 64,
+    parameter red_op_e RED_OP = RED_SUM
 ) (
-    input  logic [ELEMENTS_PER_REG-1:0][SEW-1:0] first_operand,
-    input  logic [SEW-1:0]                       second_operand,
+    input  logic [(VLEN/SEW)-1:0][SEW-1:0] elements_i,
+    input  logic [SEW-1:0]                 accumulator_i,
 
-    input  logic [$bits(VLEN)-1:0]               vl,
-    input  logic                                 vm,
+    input  logic [$bits(VLEN)-1:0]         vl_i,
+    input  logic                           vm_i,
     /* Mask of the elements of this pass */
-    input  logic [ELEMENTS_PER_REG-1:0]          mask,
+    input  logic [(VLEN/SEW)-1:0]          mask_i,
 
-    output logic [SEW-1:0]                       result_o
+    output logic [SEW-1:0]                 result_o
 );
 
-    localparam STAGES = $clog2(ELEMENTS_PER_REG);
+    localparam int ELEMENTS_PER_REG = VLEN/SEW;
+    localparam int STAGES           = $clog2(ELEMENTS_PER_REG);
 
-    // *********************************
-    //  SINGLE-CYCLE
-    // *********************************
+    logic [ELEMENTS_PER_REG-1:0][SEW-1:0] level [STAGES:0];
 
-    logic [ELEMENTS_PER_REG-1:0][SEW-1:0] result [STAGES:0];
-
-    assign result_o = {result[STAGES][0]};
+    assign result_o = {level[STAGES][0]};
 
     always_comb begin
         // First Level
         for (int i = 0; i < ELEMENTS_PER_REG; i++) begin
             if (i == 0) begin
-                if ((vm || mask[0]) && i < vl) begin
+                if ((vm_i || mask_i[0]) && i < vl_i) begin
                     if (RED_OP == RED_MINU) begin
-                        result[0][i] = (first_operand[0] > second_operand)
-                                        ? second_operand
-                                        : first_operand[0];
+                        level[0][i] = (elements_i[0] > accumulator_i)
+                                        ? accumulator_i
+                                        : elements_i[0];
                     end
                     else if (RED_OP == RED_AND) begin
-                        result[0][i] = first_operand[0] & second_operand;
+                        level[0][i] = elements_i[0] & accumulator_i;
                     end
                     else if (RED_OP == RED_XOR) begin
-                        result[0][i] = first_operand[0] ^ second_operand;
+                        level[0][i] = elements_i[0] ^ accumulator_i;
                     end
                     else begin
-                        result[0][i] = first_operand[0] + second_operand;
+                        level[0][i] = elements_i[0] + accumulator_i;
                     end
                 end
                 else begin
-                    result[0][i] = second_operand;
+                    level[0][i] = accumulator_i;
                 end
             end
             else begin
-                if ((vm || mask[i]) && i < vl) begin
-                    result[0][i] = first_operand[i];
+                if ((vm_i || mask_i[i]) && i < vl_i) begin
+                    level[0][i] = elements_i[i];
                 end
                 else begin
                     if (RED_OP inside {RED_AND, RED_MINU}) begin
-                        result[0][i] = '1;
+                        level[0][i] = '1;
                     end
                     else begin
-                        result[0][i] = '0;
+                        level[0][i] = '0;
                     end
                 end
             end
@@ -85,23 +79,21 @@ module vectorReductionTree
         for (int i = 0; i < STAGES; i++) begin
             for (int j = 0; j < ELEMENTS_PER_REG/(2**(i+1)); j++) begin
                 if (RED_OP == RED_MINU) begin
-                    result[i+1][j] = (result[i][2*j] > result[i][2*j+1])
-                                        ? result[i][2*j+1]
-                                        : result[i][2*j];
+                    level[i+1][j] = (level[i][2*j] > level[i][2*j+1])
+                                        ? level[i][2*j+1]
+                                        : level[i][2*j];
                 end
                 else if (RED_OP == RED_AND) begin
-                    result[i+1][j] = result[i][2*j] & result[i][2*j+1];
+                    level[i+1][j] = level[i][2*j] & level[i][2*j+1];
                 end
                 else if (RED_OP == RED_XOR) begin
-                    result[i+1][j] = result[i][2*j] ^ result[i][2*j+1];
+                    level[i+1][j] = level[i][2*j] ^ level[i][2*j+1];
                 end
                 else begin
-                    result[i+1][j] = result[i][2*j] + result[i][2*j+1];
+                    level[i+1][j] = level[i][2*j] + level[i][2*j+1];
                 end
             end
         end
     end
 
 endmodule
-/* verilator lint_on WIDTHEXPAND */
-/* verilator lint_on WIDTHTRUNC  */
