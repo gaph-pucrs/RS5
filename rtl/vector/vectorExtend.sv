@@ -39,27 +39,27 @@ module vectorExtend
     output logic [VLEN-1:0] data_o
 );
 
-    localparam VLENB = VLEN/8;
+    localparam int VLENB = VLEN/8;
 
-    logic [(VLEN/2)-1:0] half;
-    logic [(VLEN/4)-1:0] quarter;
+    logic [(VLEN/2)-1:0] data_half;
+    logic [(VLEN/4)-1:0] data_quarter;
 
     always_comb begin
         if (slice_i[0])
-            half = data_i[VLEN-1:VLEN/2];
+            data_half = data_i[VLEN-1:VLEN/2];
         else
-            half = data_i[(VLEN/2)-1:0];
+            data_half = data_i[(VLEN/2)-1:0];
     end
 
     always_comb begin
         if (!ExtendByFour)
-            quarter = '0;
+            data_quarter = '0;
         else begin
             unique case (slice_i)
-                2'd0:    quarter = data_i[(VLEN/4)-1:0];
-                2'd1:    quarter = data_i[(VLEN/2)-1:VLEN/4];
-                2'd2:    quarter = data_i[(3*VLEN/4)-1:VLEN/2];
-                default: quarter = data_i[VLEN-1:3*VLEN/4];
+                2'd0:    data_quarter = data_i[(VLEN/4)-1:0];
+                2'd1:    data_quarter = data_i[(VLEN/2)-1:VLEN/4];
+                2'd2:    data_quarter = data_i[(3*VLEN/4)-1:VLEN/2];
+                default: data_quarter = data_i[VLEN-1:3*VLEN/4];
             endcase
         end
     end
@@ -71,18 +71,18 @@ module vectorExtend
             EXT_VF2: begin
                 if (vsew_i == EW16) begin
                     for (int i = 0; i < VLENB/2; i++)
-                        data_o[(16*i)+:16] = {{8{ext_signed_i && half[(8*i)+7]}}, half[(8*i)+:8]};
+                        data_o[(16*i)+:16] = {{8{ext_signed_i && data_half[(8*i)+7]}}, data_half[(8*i)+:8]};
                 end
                 else begin
                     for (int i = 0; i < VLENB/4; i++)
-                        data_o[(32*i)+:32] = {{16{ext_signed_i && half[(16*i)+15]}}, half[(16*i)+:16]};
+                        data_o[(32*i)+:32] = {{16{ext_signed_i && data_half[(16*i)+15]}}, data_half[(16*i)+:16]};
                 end
             end
             /* SEW = 32 extends bytes */
             EXT_VF4: begin
                 if (ExtendByFour) begin
                     for (int i = 0; i < VLENB/4; i++)
-                        data_o[(32*i)+:32] = {{24{ext_signed_i && quarter[(8*i)+7]}}, quarter[(8*i)+:8]};
+                        data_o[(32*i)+:32] = {{24{ext_signed_i && data_quarter[(8*i)+7]}}, data_quarter[(8*i)+:8]};
                 end
             end
             default: ;
