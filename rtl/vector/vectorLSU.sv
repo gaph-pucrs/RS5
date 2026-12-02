@@ -87,7 +87,6 @@ module vectorLSU
 //////////////////////////////////////////////////////////////////////////////
 
     /* A unit-stride segment access runs as a strided one, field by field, */
-
     /* with a stride of NFIELDS elements; every segment access adds the    */
     /* offset of the field, field_i elements, to the base address           */
     logic        segment_unit;

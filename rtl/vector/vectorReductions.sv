@@ -232,7 +232,6 @@ module vectorReductions
 
     if (VRedLogicEnable && !VMultiCycleReductions) begin : v_redlogic_gen_on
         /* AND, OR and XOR are bitwise, so the 8 and 16 bit reductions run on */
-
         /* the 32 bit trees: each inactive element takes the identity of its  */
         /* operation, the accumulator goes in the low SEW bits of word 0 with */
         /* the identity above, and the 32 bit result is folded to SEW at the  */
@@ -349,7 +348,6 @@ module vectorReductions
 
     if (VRedMinMaxEnable && !VMultiCycleReductions) begin : v_redminmax_gen_on
         /* One minu tree per width covers the four operations: flipping the */
-
         /* MSB of each element turns the signed order into the unsigned     */
         /* one, and inverting every bit turns max into min                  */
         /* (max(a,b) = ~min(~a,~b)). The same XOR pattern goes into the     */
@@ -452,7 +450,6 @@ module vectorReductions
     // *********************************
 
     /* The source register is reduced 32 bits per cycle: each step combines */
-
     /* one 32 bit chunk of first_operand, element by element, into a 32 bit */
     /* accumulator, and after the last chunk the accumulator is folded to   */
     /* one element (2 steps with SEW = 8, 1 with SEW = 16). The accumulator */

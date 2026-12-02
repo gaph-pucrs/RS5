@@ -60,7 +60,6 @@ module vectorCSRs
 //////////////////////////////////////////////////////////////////////////////
 
     /* vill is set for SEW > ELEN = 32, the reserved LMUL, the reserved vtype */
-
     /* bits, and for fractional LMUL with SEW > LMUL * ELEN (the minimum the  */
     /* spec requires): mf8 never, mf4 only with e8, mf2 with e8 and e16.      */
     always_comb begin
@@ -135,7 +134,6 @@ module vectorCSRs
 //////////////////////////////////////////////////////////////////////////////
 
     /* vtype resets with vill = 1 and vl = 0, as the spec recommends. With */
-
     /* vill set the other vtype fields read as 0.                          */
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin

@@ -144,7 +144,6 @@ module vectorLane
 //////////////////////////////////////////////////////////////////////////////
 
     /* Always present: the mask logical instructions, which have no class */
-
     /* parameter, use them too. vmandn and vmorn invert the second        */
     /* operand, vmnand, vmnor and vmxnor the result                       */
     logic [31:0] result_and;
@@ -686,15 +685,12 @@ module vectorLane
 //////////////////////////////////////////////////////////////////////////////
 
     /* The fixed-point instructions keep the adder output in result_r, as  */
-
     /* the others do, and for each element the bit SEW of its sum at SEW+1 */
     /* bits (top) and its rounding increment. They are rounded and         */
     /* saturated after the register, in the cycle of the write, so the     */
     /* path from the adder to the register does not change. Each flag is   */
     /* kept in every byte of its element.                                  */
     if (VFixedPointEnable) begin : v_fixed_point_gen_on
-        /* The rounding increment of v >> d by vxrm (rnu, rne, rdn, rod), */
-
         /* vssrl, vssra, vnclipu and vnclip, each element by its shift amount */
         logic [3:0] increment_shift;
 
@@ -732,6 +728,7 @@ module vectorLane
         logic [LLEN-1:0]   result_fixed;
         logic [LLEN/8-1:0] saturated;
 
+        /* The rounding increment of v >> d by vxrm (rnu, rne, rdn, rod), */
         /* from v[d], v[d-1] and the OR of v[d-2:0]                        */
         function automatic logic round_increment(logic [1:0] vxrm, logic bit_d, logic bit_d1, logic sticky);
             logic round_up;

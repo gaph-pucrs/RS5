@@ -238,7 +238,6 @@ module vectorDecode
     ////////////////////////////////////////////////////////////////////////
 
     /* VXUNARY0 (OPMVV) selects by vs1: vzext and vsext by 4 are 00100 and */
-
     /* 00101, by 2 are 00110 and 00111. By 8 (00010, 00011) needs SEW = 64 */
     iTypeVector_e vxunary0;
 
@@ -478,7 +477,6 @@ module vectorDecode
     ////////////////////////////////////////////////////////////////////////
 
     /* The vector unit reads these flags, registered with the operation,  */
-
     /* instead of decoding the operation in its execute cycle. VNOP gives */
     /* '0, as the decoder bubbles.                                         */
     iTypeVector_e op;

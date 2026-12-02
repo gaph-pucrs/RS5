@@ -187,7 +187,6 @@ module vectorMask
 //////////////////////////////////////////////////////////////////////////////
 
     /* Registered like the lane results: the vector unit writes it after */
-
     /* the cycle that computes it                                        */
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin

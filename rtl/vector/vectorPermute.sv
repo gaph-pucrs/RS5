@@ -114,7 +114,6 @@ module vectorPermute
 //////////////////////////////////////////////////////////////////////////////
 
     /* P_GATHER runs the three stages over the elements: the index is read  */
-
     /* (stage 0), the source element is read (stage 1) and written to vd or */
     /* kept for vrgather.vx and .vi (stage 2). vcompress is a gather of     */
     /* element i, active when bit i of vs1 is set, to element j of vd, the  */

@@ -162,7 +162,6 @@ module vectorDiv
 //////////////////////////////////////////////////////////////////////////////
 
     /* The accumulator has SEW+1 bits per element, kept in a field of     */
-
     /* 10 bits per byte of the element (bits above SEW+1 stay zero); the  */
     /* top bit of the field is the sign of the difference.                */
     logic [39:0] acc, next_acc;
