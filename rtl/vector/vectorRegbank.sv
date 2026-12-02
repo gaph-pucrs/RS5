@@ -15,90 +15,82 @@ module vectorRegbank
     import RS5_pkg::*;
 #(
     parameter environment_e Environment = ASIC,
-    parameter int           VLEN        = 64,
-    parameter int           VLENB       = 8
+    parameter int           VLEN        = 64
 ) (
-    input   logic             clk,
-    input   logic             reset_n,
+    input   logic                clk,
+    input   logic                reset_n,
 
-    input   logic [4:0]       vs1_addr,
-    input   logic [4:0]       vs2_addr,
+    input   logic [4:0]          vs1_addr_i,
+    input   logic [4:0]          vs2_addr_i,
 
-    input   logic [VLENB-1:0] enable,
-    input   logic [4:0]       vd_addr,
-    input   logic [VLEN-1:0]  result,
+    input   logic [(VLEN/8)-1:0] write_enable_i,
+    input   logic [4:0]          write_addr_i,
+    input   logic [VLEN-1:0]     write_data_i,
 
-    output  logic [VLEN-1:0]  v0_mask,
-    output  logic [VLEN-1:0]  vs1_data,
-    output  logic [VLEN-1:0]  vs2_data
+    output  logic [VLEN-1:0]     v0_o,
+    output  logic [VLEN-1:0]     vs1_data_o,
+    output  logic [VLEN-1:0]     vs2_data_o
 );
 
-    //////////////////////////////////////////////////////////////////////////////
-    // RegBank
-    //////////////////////////////////////////////////////////////////////////////
+    localparam int VLENB = VLEN/8;
 
     if (Environment == FPGA) begin : gen_vector_regbank_fpga
+        /* Distributed RAM, one per byte and read port, with v0 also in registers for the mask.
+         * DRAM_Vector_RegBank comes from the FPGA flow and is not in this repository */
         logic [VLEN-1:0] v0;
 
-        always_ff @(posedge clk  or negedge reset_n) begin
+        always_ff @(posedge clk or negedge reset_n) begin
             if (!reset_n) begin
                 v0 <= '0;
             end
-            else if (vd_addr == 0) begin
-                for (int i = 0; i < VLENB; i++) begin
-                    if (enable[i]) begin
-                        v0[(8*i)+:8]  <= result[(8*i)+:8];
+            else if (write_addr_i == 0) begin
+                for (int b = 0; b < VLENB; b++) begin
+                    if (write_enable_i[b]) begin
+                        v0[(8*b)+:8]  <= write_data_i[(8*b)+:8];
                     end
                 end
             end
         end
 
-        assign v0_mask = v0;
+        assign v0_o = v0;
 
-        for (genvar j = 0; j < VLENB ; j++) begin : gen_vectorRegfile
+        for (genvar b = 0; b < VLENB ; b++) begin : gen_vectorRegfile
             DRAM_Vector_RegBank VectorRegBankA (
                 .clk        (clk),
-                .we         (enable[j]),
-                .a          (vd_addr),
-                .d          (result[(8*j)+:8]),
-                .dpra       (vs1_addr),
-                .dpo        (vs1_data[(8*j)+:8])
+                .we         (write_enable_i[b]),
+                .a          (write_addr_i),
+                .d          (write_data_i[(8*b)+:8]),
+                .dpra       (vs1_addr_i),
+                .dpo        (vs1_data_o[(8*b)+:8])
             );
 
             DRAM_Vector_RegBank VectorRegBankB (
                 .clk        (clk),
-                .we         (enable[j]),
-                .a          (vd_addr),
-                .d          (result[(8*j)+:8]),
-                .dpra       (vs2_addr),
-                .dpo        (vs2_data[(8*j)+:8])
+                .we         (write_enable_i[b]),
+                .a          (write_addr_i),
+                .d          (write_data_i[(8*b)+:8]),
+                .dpra       (vs2_addr_i),
+                .dpo        (vs2_data_o[(8*b)+:8])
             );
         end
     end
     else begin : gen_vector_regbank_asic
+        /* Registers, with v0 also read as the mask */
         logic [31:0][VLEN-1:0] regfile;
 
-        //////////////////////////////////////////////////////////////////////////////
-        // Reads
-        //////////////////////////////////////////////////////////////////////////////
+        assign vs1_data_o = regfile[vs1_addr_i];
+        assign vs2_data_o = regfile[vs2_addr_i];
+        assign v0_o       = regfile[0];
 
-        assign vs1_data = regfile[vs1_addr];
-        assign vs2_data = regfile[vs2_addr];
-        assign v0_mask  = regfile[0];
-
-        //////////////////////////////////////////////////////////////////////////////
-        // Reset and Write control
-        //////////////////////////////////////////////////////////////////////////////
-
-        for (genvar j = 0; j < 32 ; j++) begin : gen_vectorRegfile
-            always_ff @(posedge clk  or negedge reset_n) begin
+        for (genvar r = 0; r < 32 ; r++) begin : gen_vectorRegfile
+            always_ff @(posedge clk or negedge reset_n) begin
                 if (!reset_n) begin
-                    regfile[j] <= '0;
+                    regfile[r] <= '0;
                 end
-                else if (vd_addr == j) begin
-                    for (int i = 0; i < VLENB; i++) begin
-                        if (enable[i]) begin
-                            regfile[j][(8*i)+:8]  <= result[(8*i)+:8];
+                else if (write_addr_i == r) begin
+                    for (int b = 0; b < VLENB; b++) begin
+                        if (write_enable_i[b]) begin
+                            regfile[r][(8*b)+:8]  <= write_data_i[(8*b)+:8];
                         end
                     end
                 end

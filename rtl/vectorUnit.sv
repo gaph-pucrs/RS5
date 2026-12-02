@@ -1704,19 +1704,18 @@ module vectorUnit
 
     vectorRegbank #(
         .Environment (Environment),
-        .VLEN        (VLEN),
-        .VLENB       (VLENB)
+        .VLEN        (VLEN)
     ) vectorRegbank1 (
-        .clk      (clk),
-        .reset_n  (reset_n),
-        .vs1_addr (vs1_addr),
-        .vs2_addr (vs2_addr),
-        .enable   (bank_write_enable),
-        .vd_addr  (bank_write_addr),
-        .result   (bank_write_data),
-        .v0_mask  (v0_mask),
-        .vs1_data (vs1_data),
-        .vs2_data (vs2_data)
+        .clk            (clk),
+        .reset_n        (reset_n),
+        .vs1_addr_i     (vs1_addr),
+        .vs2_addr_i     (vs2_addr),
+        .write_enable_i (bank_write_enable),
+        .write_addr_i   (bank_write_addr),
+        .write_data_i   (bank_write_data),
+        .v0_o           (v0_mask),
+        .vs1_data_o     (vs1_data),
+        .vs2_data_o     (vs2_data)
     );
 
 //////////////////////////////////////////////////////////////////////////////
