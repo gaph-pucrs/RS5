@@ -210,13 +210,13 @@ module vectorALU
             .shift_i           (slide_shift_i),
             .offset_regs_i     (slide_offset_regs_i),
             .dest_reg_i        (alu_step),
-            .first_operand     (first_operand),
-            .second_operand    (second_operand),
-            .scalar_operand    (scalar_operand),
-            .vsew              (vsew),
-            .vlmul             (vlmul),
-            .vl                (vl),
-            .vl_next           (vl_next),
+            .lower_i           (first_operand),
+            .upper_i           (second_operand),
+            .scalar_i          (scalar_operand),
+            .vsew_i            (vsew),
+            .vlmul_i           (vlmul),
+            .vl_i              (vl),
+            .vl_next_i         (vl_next),
             .result_o          (result_slide)
         );
     end
