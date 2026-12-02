@@ -11,13 +11,10 @@
 
 `include "../RS5_pkg.sv"
 
-/* verilator lint_off WIDTHEXPAND */
-/* verilator lint_off WIDTHTRUNC */
 module vectorCSRs
     import RS5_pkg::*;
 #(
-    parameter int VLEN  = 64,
-    parameter int VLENB = 8
+    parameter int VLEN  = 64
 ) (
     input   logic                   clk,
     input   logic                   reset_n,
@@ -28,40 +25,69 @@ module vectorCSRs
     input   logic                   vset_i,
     input   logic [31:0]            op1_scalar_i,
     input   logic [31:0]            op2_scalar_i,
-    input   logic [10:0]            zimm,
-    input   logic [4:0]             rs1,
-    input   logic [4:0]             rd,
+    input   logic [10:0]            zimm_i,
+    input   logic [4:0]             rs1_i,
+    input   logic [4:0]             rd_i,
 
     output  logic [31:0]            vtype_o,
-    output  logic [31:0]            vlen_o,
+    /* The value of the vl CSR */
+    output  logic [31:0]            vl_csr_o,
     output  logic                   vill_o,
 
-    output  vew_e                   vsew,
-    output  vlmul_e                 vlmul,
-    output  logic[$bits(VLEN)-1:0]  vl,
-    output  logic[$bits(VLEN)-1:0]  vl_next,
+    output  vew_e                   vsew_o,
+    output  vlmul_e                 vlmul_o,
+    output  logic [$bits(VLEN)-1:0] vl_o,
+    output  logic [$bits(VLEN)-1:0] vl_next_o,
     /* Bit i set for the elements i below vl, written with vl */
-    output  logic [VLEN-1:0]        vl_bits,
+    output  logic [VLEN-1:0]        vl_bits_o,
     /* A fault-only-first load trims vl to vl_trim_value_i */
     input   logic                   vl_trim_i,
-    input   logic[$bits(VLEN)-1:0]  vl_trim_value_i
+    input   logic [$bits(VLEN)-1:0] vl_trim_value_i
 );
 
-    logic [$bits(VLENB)-1:0] elementsPerRegister;
-    logic [$bits(VLEN)-1:0]  vl_max;
-    logic        vill, vma, vma_next, vta, vta_next;
-    vew_e        vsew_next;
-    vlmul_e      vlmul_next;
-    logic        cfg_error, reserved_bits;
-    logic [$bits(VLEN)-1:0] vl_requested;
+    localparam int VLENB = VLEN/8;
+
+    /* A value of vl */
+    typedef logic [$bits(VLEN)-1:0] vl_t;
 
 //////////////////////////////////////////////////////////////////////////////
-// Combinational
+// vtype
 //////////////////////////////////////////////////////////////////////////////
 
-    /* vill is set for SEW > ELEN = 32, the reserved LMUL, the reserved vtype */
-    /* bits, and for fractional LMUL with SEW > LMUL * ELEN (the minimum the  */
-    /* spec requires): mf8 never, mf4 only with e8, mf2 with e8 and e16.      */
+    /* The vtype fields of the vset* instruction */
+    logic   vma_next, vta_next;
+    vew_e   vsew_next;
+    vlmul_e vlmul_next;
+    /* vsetvl takes vtype from rs2, where bit 31 (vill) and bits 30:8 are reserved. vsetvli has an 11-bit zimm
+     * and vsetivli a 10-bit one (zimm bit 10 is then part of the opcode); bits 8 and up are reserved */
+    logic   reserved_bits;
+    /* vill is set for SEW > ELEN = 32, the reserved LMUL, the reserved vtype bits, and for fractional LMUL with
+     * SEW > LMUL * ELEN (the minimum the spec requires): mf8 never, mf4 only with e8, mf2 with e8 and e16 */
+    logic   cfg_error;
+
+    always_comb begin
+        if (vector_operation_i == VSETVL) begin
+            vma_next   = op2_scalar_i[7];
+            vta_next   = op2_scalar_i[6];
+            vsew_next  = vew_e'(op2_scalar_i[5:3]);
+            vlmul_next = vlmul_e'(op2_scalar_i[2:0]);
+        end
+        else begin
+            vma_next   = zimm_i[7];
+            vta_next   = zimm_i[6];
+            vsew_next  = vew_e'(zimm_i[5:3]);
+            vlmul_next = vlmul_e'(zimm_i[2:0]);
+        end
+    end
+
+    always_comb begin
+        unique case (vector_operation_i)
+            VSETVL:     reserved_bits = (op2_scalar_i[31:8] != '0);
+            VSETIVLI:   reserved_bits = (zimm_i[9:8] != '0);
+            default:    reserved_bits = (zimm_i[10:8] != '0);
+        endcase
+    end
+
     always_comb begin
         if (reserved_bits || !(vsew_next inside {EW8, EW16, EW32}))
             cfg_error = 1'b1;
@@ -76,99 +102,80 @@ module vectorCSRs
         end
     end
 
-    /* vsetvl takes vtype from rs2, where bit 31 (vill) and bits 30:8 are   */
-    /* reserved. vsetvli has an 11-bit zimm and vsetivli a 10-bit one (zimm */
-    /* bit 10 is then part of the opcode); bits 8 and up are reserved.      */
-    always_comb begin
-        unique case (vector_operation_i)
-            VSETVL:     reserved_bits = (op2_scalar_i[31:8] != '0);
-            VSETIVLI:   reserved_bits = (zimm[9:8] != '0);
-            default:    reserved_bits = (zimm[10:8] != '0);
-        endcase
-    end
+//////////////////////////////////////////////////////////////////////////////
+// vl
+//////////////////////////////////////////////////////////////////////////////
+
+    /* Elements of a register at the new SEW, and VLMAX, the elements of a group of LMUL registers */
+    logic [$bits(VLENB)-1:0] elements_per_reg;
+    vl_t                     vlmax;
+    vl_t                     vl_requested;
+
+    assign elements_per_reg = VLENB >> vsew_next;
 
     always_comb begin
-        if (vector_operation_i == VSETVL) begin
-            vma_next   = op2_scalar_i[7];
-            vta_next   = op2_scalar_i[6];
-            vsew_next  = vew_e'(op2_scalar_i[5:3]);
-            vlmul_next = vlmul_e'(op2_scalar_i[2:0]);
-        end
-        else begin
-            vma_next   = zimm[7];
-            vta_next   = zimm[6];
-            vsew_next  = vew_e'(zimm[5:3]);
-            vlmul_next = vlmul_e'(zimm[2:0]);
-        end
-    end
-
-    // Number of elements that fit into a register for each value of VSEW by dividing vlenb by vsew
-    assign elementsPerRegister = VLENB >> vsew_next;
-
-    // Max VL value equals the max number of elements per register * LMUL.
-    always_comb begin
-        case (vlmul_next)
-            LMUL_1_8:   vl_max = VLENB/8;
-            LMUL_1_4:   vl_max = (vsew_next == EW8) ? VLENB/4 : VLENB/8;
-            LMUL_1_2:   vl_max = (vsew_next == EW8) ? VLENB/2 : (vsew_next == EW16) ? VLENB/4 : VLENB/8;
-            default:    vl_max   = elementsPerRegister << vlmul_next;
+        unique case (vlmul_next)
+            LMUL_1_2:   vlmax = elements_per_reg >> 1;
+            LMUL_1_4:   vlmax = elements_per_reg >> 2;
+            LMUL_1_8:   vlmax = elements_per_reg >> 3;
+            default:    vlmax = elements_per_reg << vlmul_next;
         endcase
     end
 
     always_comb begin
         if (vector_operation_i == VSETIVLI)
-            vl_requested = ({'0, rs1} > vl_max) ? vl_max : {'0, rs1};
-        else if (rd != '0 && rs1 == '0)
-            vl_requested = vl_max;
-        else if (rd == '0 && rs1 == '0)
-            vl_requested = vl;
+            vl_requested = (vl_t'(rs1_i) > vlmax) ? vlmax : vl_t'(rs1_i);
+        else if (rd_i != '0 && rs1_i == '0)
+            vl_requested = vlmax;
+        else if (rd_i == '0 && rs1_i == '0)
+            vl_requested = vl_o;
         else
-            vl_requested = (op1_scalar_i > vl_max) ? vl_max : op1_scalar_i;
+            vl_requested = (op1_scalar_i > vlmax) ? vlmax : op1_scalar_i;
     end
 
     /* With vill set, vl and rd are 0 */
-    assign vl_next = cfg_error ? '0 : vl_requested;
+    assign vl_next_o = cfg_error ? '0 : vl_requested;
 
 //////////////////////////////////////////////////////////////////////////////
-// Registers
+// State
 //////////////////////////////////////////////////////////////////////////////
 
-    /* vtype resets with vill = 1 and vl = 0, as the spec recommends. With */
-    /* vill set the other vtype fields read as 0.                          */
+    /* vtype resets with vill = 1 and vl = 0, as the spec recommends. With vill set the other vtype fields
+     * read as 0 */
+    logic vill, vma, vta;
+
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
             vill        <= 1'b1;
             vma         <= 1'b0;
             vta         <= 1'b0;
-            vsew        <= EW8;
-            vlmul       <= LMUL_1;
-            vl          <= '0;
-            vl_bits     <= '0;
+            vsew_o      <= EW8;
+            vlmul_o     <= LMUL_1;
+            vl_o        <= '0;
+            vl_bits_o   <= '0;
         end
         else if (is_vector_op_i && vset_i) begin
             vill        <= cfg_error;
             vma         <= cfg_error ? 1'b0   : vma_next;
             vta         <= cfg_error ? 1'b0   : vta_next;
-            vsew        <= cfg_error ? EW8    : vsew_next;
-            vlmul       <= cfg_error ? LMUL_1 : vlmul_next;
-            vl          <= vl_next;
+            vsew_o      <= cfg_error ? EW8    : vsew_next;
+            vlmul_o     <= cfg_error ? LMUL_1 : vlmul_next;
+            vl_o        <= vl_next_o;
             /* VLEN + 1 bits so vl = VLEN fits; truncated */
-            vl_bits     <= VLEN'(~({(VLEN+1){1'b1}} << vl_next));
+            vl_bits_o   <= VLEN'(~({(VLEN+1){1'b1}} << vl_next_o));
         end
         else if (vl_trim_i) begin
-            vl          <= vl_trim_value_i;
-            vl_bits     <= VLEN'(~({(VLEN+1){1'b1}} << vl_trim_value_i));
+            vl_o        <= vl_trim_value_i;
+            vl_bits_o   <= VLEN'(~({(VLEN+1){1'b1}} << vl_trim_value_i));
         end
     end
 
 //////////////////////////////////////////////////////////////////////////////
-// CSRs
+// CSR values
 //////////////////////////////////////////////////////////////////////////////
 
-    assign vlen_o   = {'0, vl};
-    assign vtype_o  = {vill, 23'b0, vma, vta, vsew, vlmul};
+    assign vl_csr_o = 32'(vl_o);
+    assign vtype_o  = {vill, 23'b0, vma, vta, vsew_o, vlmul_o};
     assign vill_o   = vill;
 
 endmodule
-/* verilator lint_on WIDTHEXPAND */
-/* verilator lint_on WIDTHTRUNC  */

@@ -105,7 +105,7 @@ module execute
     input   logic [31:0]            mtvec_i,
     input   logic [31:0]            mepc_i,
     output  logic [31:0]            vtype_o,
-    output  logic [31:0]            vlen_o,
+    output  logic [31:0]            vl_csr_o,
     /* Not used without the vector unit */
     /* verilator lint_off UNUSEDSIGNAL */
     input   logic [1:0]             mstatus_vs_i,
@@ -640,7 +640,7 @@ module execute
             .op2_scalar_i           (rs2_data_i),
             .hold_o                 (hold_vector),
             .vtype_o                (vtype_o),
-            .vlen_o                 (vlen_o),
+            .vl_csr_o               (vl_csr_o),
             .vill_o                 (vector_vill),
             .illegal_cfg_o          (vector_illegal_cfg),
             .mem_address_o          (mem_address_vector),
@@ -668,8 +668,8 @@ module execute
         assign mem_read_enable_vector   = '0;
         assign mem_write_enable_vector  = '0;
         assign mem_write_data_vector    = '0;
-        assign vtype_o = '0;
-        assign vlen_o  = '0;
+        assign vtype_o  = '0;
+        assign vl_csr_o = '0;
     end
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -55,7 +55,7 @@ module vectorUnit
     output  logic                  hold_o,
 
     output  logic [31:0]           vtype_o,
-    output  logic [31:0]           vlen_o,
+    output  logic [31:0]           vl_csr_o,
     output  logic                  vill_o,
     /* Reserved register group or SEW/LMUL for the instruction (traps) */
     output  logic                  illegal_cfg_o,
@@ -181,8 +181,7 @@ module vectorUnit
     logic [VLEN-1:0]        vl_bits;
 
     vectorCSRs #(
-        .VLEN   (VLEN),
-        .VLENB  (VLENB)
+        .VLEN   (VLEN)
     ) vectorCSRs1 (
         .clk                    (clk),
         .reset_n                (reset_n),
@@ -191,17 +190,17 @@ module vectorUnit
         .vset_i                 (vctrl_i.vset),
         .op1_scalar_i           (op1_scalar_i),
         .op2_scalar_i           (op2_scalar_i),
-        .zimm                   (zimm),
-        .rs1                    (rs1),
-        .rd                     (rd),
+        .zimm_i                 (zimm),
+        .rs1_i                  (rs1),
+        .rd_i                   (rd),
         .vtype_o                (vtype_o),
-        .vlen_o                 (vlen_o),
+        .vl_csr_o               (vl_csr_o),
         .vill_o                 (vill_o),
-        .vsew                   (vsew),
-        .vlmul                  (vlmul),
-        .vl                     (vl),
-        .vl_next                (vl_next),
-        .vl_bits                (vl_bits),
+        .vsew_o                 (vsew),
+        .vlmul_o                (vlmul),
+        .vl_o                   (vl),
+        .vl_next_o              (vl_next),
+        .vl_bits_o              (vl_bits),
         .vl_trim_i              (vl_trim_write),
         .vl_trim_value_i        (vl_trim)
     );

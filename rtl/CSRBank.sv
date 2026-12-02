@@ -61,7 +61,7 @@ module CSRBank
     input   logic               hold,
 
     input   logic [31:0]        vtype_i,
-    input   logic [31:0]        vlen_i,
+    input   logic [31:0]        vl_csr_i,
     /* One-cycle pulse when a vector instruction completes without a trap */
     /* Not used without the vector unit */
     /* verilator lint_off UNUSEDSIGNAL */
@@ -1537,7 +1537,7 @@ module CSRBank
             VCSR:           current_val = {29'b0, vxrm, vxsat_read};
             VLENBYTES:      current_val = VEnable ? VLEN/8 : '0;
             VTYPE:          current_val = vtype_i;
-            VL:             current_val = vlen_i;
+            VL:             current_val = vl_csr_i;
             
             /* Zicntr */
             CYCLE:          current_val = mcycle[31:0];

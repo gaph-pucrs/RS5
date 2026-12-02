@@ -323,7 +323,7 @@ module RS5
     logic                  interrupt_pending, csr_read_enable, csr_write_enable;
     logic                  RAISE_EXCEPTION, MACHINE_RETURN;
     logic           [31:0] csr_data_to_write, csr_data_read;
-    logic           [31:0] mepc, mtvec, vtype, vlen, pc_irq, pc_exc;
+    logic           [31:0] mepc, mtvec, vtype, vl_csr, pc_irq, pc_exc;
     logic            [1:0] mstatus_vs;
     logic                  vstart_nonzero, vector_dirty;
     logic [1:0]            vxrm;
@@ -403,7 +403,7 @@ module RS5
         .mtvec_i                 (mtvec                        ),
         .mepc_i                  (mepc                         ),
         .vtype_o                 (vtype                        ),
-        .vlen_o                  (vlen                         ),
+        .vl_csr_o                (vl_csr                       ),
         .mstatus_vs_i            (mstatus_vs                   ),
         .vstart_nonzero_i        (vstart_nonzero               ),
         .vxrm_i                  (vxrm                         ),
@@ -540,7 +540,7 @@ module RS5
         .stall                      (stall),
         .hold                       (hold),
         .vtype_i                    (vtype),
-        .vlen_i                     (vlen),
+        .vl_csr_i                   (vl_csr),
         .vector_dirty_i             (vector_dirty),
         .mstatus_vs_o               (mstatus_vs),
         .vstart_nonzero_o           (vstart_nonzero),
