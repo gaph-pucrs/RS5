@@ -33,7 +33,7 @@ All the class parameters default to 1.
 | `VIndexedMemEnable` | Indexed loads and stores, ordered and unordered (`vluxei*`, `vloxei*`, `vsuxei*`, `vsoxei*`) |
 | `VSegmentEnable` | Segment loads and stores (`nf` other than 0, except the whole register accesses) |
 
-`VMultiCycleReductions = 1` (default 0) computes the sum, min/max and logical reductions in 32-bit pieces over several cycles, instead of in one tree per element width, which takes less area.
+`VMultiCycleReductions = 1` (the default) computes the sum, min/max and logical reductions in 32-bit pieces over several cycles, which takes less area; with 0 they take one cycle per source register, in one tree per element width.
 
 The vector logic, the shifts, the compares, add/subtract, multiply, multiply-add, the widening and narrowing operations, the integer extension, the moves, the mask logic and the unit-stride, strided, whole register and mask loads and stores have no parameter.
 

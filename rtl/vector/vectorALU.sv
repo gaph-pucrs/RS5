@@ -29,7 +29,7 @@ module vectorALU
     parameter bit VCarryEnable          = 1'b1,
     parameter bit VDivEnable            = 1'b1,
     parameter bit VFixedPointEnable     = 1'b1,
-    parameter bit VMultiCycleReductions = 1'b0
+    parameter bit VMultiCycleReductions = 1'b1
 ) (
     input  logic                        clk,
     input  logic                        reset_n,

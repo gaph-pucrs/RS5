@@ -5,7 +5,7 @@ and number of lanes below, one run after the other, in synthesis/vectorUnit/.
 
 With --matrix, synthesizes one top (RS5 by default) once with every vector
 class on, once with each class parameter at 0, once with all of them at 0
-and once with VMultiCycleReductions = 1, for each LLEN given, up to -j runs
+and once with VMultiCycleReductions = 0, for each LLEN given, up to -j runs
 at a time. Each run has its own copy of this folder in
 synthesis/matrix/<config>_llen<LLEN>/, and collect_results.py reads them:
 
@@ -72,7 +72,7 @@ def matrix_configs():
     configs = [("full", [])]
     configs += [(name, [(name, 0)]) for name in CLASS_PARAMETERS]
     configs.append(("none", [(name, 0) for name in CLASS_PARAMETERS]))
-    configs.append(("VMultiCycleReductions", [("VMultiCycleReductions", 1)]))
+    configs.append(("VMultiCycleReductions", [("VMultiCycleReductions", 0)]))
     return configs
 
 

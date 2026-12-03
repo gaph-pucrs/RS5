@@ -72,7 +72,7 @@ module testbench
     parameter  bit           VFixedPointEnable     = 1'b1;
     parameter  bit           VIndexedMemEnable     = 1'b1;
     parameter  bit           VSegmentEnable        = 1'b1;
-    parameter  bit           VMultiCycleReductions = 1'b0;
+    parameter  bit           VMultiCycleReductions = 1'b1;
 
     parameter  int           BUS_WIDTH       = 32;
     localparam int           MEM_ADDR_BITS   = 28;

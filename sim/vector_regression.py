@@ -30,9 +30,9 @@ The regression runs in two steps, both spread over -j/--jobs parallel jobs
      into its own Xcelium library, xcelium_vlen<V>_llen<L>_bus<B>.d, and
      xcelium_vlen<V>_llen<L>_bus<B>_classoff.d for the tests in class_disabled/,
      which run with every vector class parameter set to 0, and
-     xcelium_vlen<V>_llen<L>_bus<B>_multicycle.d, where the reduction tests
-     (MULTICYCLE_TESTS) run a second time with VMultiCycleReductions = 1 and
-     their results are filed as <test>@multicycle, and
+     xcelium_vlen<V>_llen<L>_bus<B>_singlecycle.d, where the reduction tests
+     (SINGLECYCLE_TESTS) run a second time with VMultiCycleReductions = 0 and
+     their results are filed as <test>@singlecycle, and
      xcelium_vlen<V>_llen<L>_bus<B>_xosvm.d for the tests in xosvm/, which run
      with XOSVM (USE_XOSVM = 1) to take data access faults in user mode
      (with --sail, a Sail configuration with that VLEN is written instead);
@@ -98,16 +98,16 @@ CLASS_PARAMETERS = [
 CLASS_OFF = [arg for name in CLASS_PARAMETERS for arg in ("-defparam", f"testbench.{name}=0")]
 
 # Snapshot variants: "" is the default configuration, "classoff" has every vector
-# class parameter set to 0, "multicycle" has the multi-cycle reductions and
+# class parameter set to 0, "singlecycle" has the single-cycle reductions and
 # "xosvm" has the XOSVM memory protection
 VARIANT_PARAMS = {
     "": [],
     "classoff": CLASS_OFF,
-    "multicycle": ["-defparam", "testbench.VMultiCycleReductions=1"],
+    "singlecycle": ["-defparam", "testbench.VMultiCycleReductions=0"],
     "xosvm": ["-defparam", "testbench.USE_XOSVM=1"],
 }
-# Tests of SOURCE_FOLDERS that also run on the multicycle snapshot
-MULTICYCLE_TESTS = ["vred*.c", "vwred*.c"]
+# Tests of SOURCE_FOLDERS that also run on the singlecycle snapshot
+SINGLECYCLE_TESTS = ["vred*.c", "vwred*.c"]
 
 # Process groups of the running builds and simulations, killed on Ctrl-C
 running = set()
@@ -120,8 +120,8 @@ class Test(NamedTuple):
 
     @property
     def name(self):
-        """Name of the test in the results: the multicycle run gets a suffix."""
-        return self.file.stem + ("@multicycle" if self.variant == "multicycle" else "")
+        """Name of the test in the results: the singlecycle run gets a suffix."""
+        return self.file.stem + ("@singlecycle" if self.variant == "singlecycle" else "")
 
 
 class Config(NamedTuple):
@@ -291,7 +291,7 @@ def simulate(test, config, sim_timeout, sail_sim):
 def run_regression(pool, tests, configs, sim_timeout, sail_sim, vlens):
     """Build, elaborate (or write the Sail configurations) and simulate; return the Results."""
     model = configs[0].model
-    # One build per file: the multicycle run of a test uses the build of its default run
+    # One build per file: the singlecycle run of a test uses the build of its default run
     builds = {}
     for test in tests:
         if test.file not in builds:
@@ -385,9 +385,9 @@ def main():
     if not args.sail:
         tests += [Test(file, "classoff") for file in sorted((TESTS_FOLDER / "class_disabled").glob("*.c"))]
         tests += [Test(file, "xosvm") for file in sorted((TESTS_FOLDER / "xosvm").glob("*.c"))]
-        tests += [Test(test.file, "multicycle") for test in list(tests)
+        tests += [Test(test.file, "singlecycle") for test in list(tests)
                   if test.variant == "" and any(fnmatch.fnmatch(test.file.name, pattern)
-                                                for pattern in MULTICYCLE_TESTS)]
+                                                for pattern in SINGLECYCLE_TESTS)]
     tests = [test for test in tests if selected(test.file, args.patterns)]
     if not tests:
         parser.error(f"no test matches {' '.join(args.patterns)}")

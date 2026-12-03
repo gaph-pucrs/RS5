@@ -18,7 +18,7 @@ module vectorReductions
     parameter bit VRedSumEnable         = 1'b1,
     parameter bit VRedLogicEnable       = 1'b1,
     parameter bit VRedMinMaxEnable      = 1'b1,
-    parameter bit VMultiCycleReductions = 1'b0
+    parameter bit VMultiCycleReductions = 1'b1
 ) (
     input  logic                        clk,
     /* verilator lint_off UNUSEDSIGNAL */
