@@ -168,29 +168,28 @@ module vectorALU
 
     vectorReductions #(
             .VLEN                  (VLEN),
-            .VLENB                 (VLENB),
             .VRedSumEnable         (VRedSumEnable),
             .VRedLogicEnable       (VRedLogicEnable),
             .VRedMinMaxEnable      (VRedMinMaxEnable),
             .VMultiCycleReductions (VMultiCycleReductions)
     )   u_vector_reductions (
-            .clk               (clk),
-            .reset_n           (reset_n),
-            .stall             (stall),
-            .enable_i          (reduction_instruction),
-            .vctrl_i           (vctrl_i),
-            .widening_reduction(widening_reduction),
-            .first_operand     (first_operand),
-            .second_operand    (second_operand_reductions),
-            .vsew              (vsew),
-            .alu_step          (alu_step),
-            .vl                (vl),
-            .vm                (vm),
-            .mask_sew8         (mask_sew8),
-            .mask_sew16        (mask_sew16),
-            .mask_sew32        (mask_sew32),
-            .hold_o            (hold_reductions),
-            .result_o          (result_reductions)
+            .clk                  (clk),
+            .reset_n              (reset_n),
+            .stall_i              (stall),
+            .enable_i             (reduction_instruction),
+            .vctrl_i              (vctrl_i),
+            .widening_reduction_i (widening_reduction),
+            .first_operand_i      (first_operand),
+            .second_operand_i     (second_operand_reductions),
+            .vsew_i               (vsew),
+            .alu_step_i           (alu_step),
+            .vl_i                 (vl),
+            .vm_i                 (vm),
+            .mask_sew8_i          (mask_sew8),
+            .mask_sew16_i         (mask_sew16),
+            .mask_sew32_i         (mask_sew32),
+            .hold_o               (hold_reductions),
+            .result_o             (result_reductions)
         );
 
 //////////////////////////////////////////////////////////////////////////////
