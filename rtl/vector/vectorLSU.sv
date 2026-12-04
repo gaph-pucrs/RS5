@@ -165,7 +165,7 @@ module vectorLSU
     logic next_cycle_is_last;
     logic indexed_wait_update_index_reg;
 
-    assign indexed_wait_update_index_reg = (state == VLSU_FIRST_CYCLE && indexed && hold_o != 1'b1);
+    assign indexed_wait_update_index_reg = (state == VLSU_FIRST_CYCLE && indexed && !hold_o);
 
     always_comb begin
         if (unit_stride) begin
@@ -185,19 +185,6 @@ module vectorLSU
 //////////////////////////////////////////////////////////////////////////////
 // FSM
 //////////////////////////////////////////////////////////////////////////////
-
-    /* Registers of the group */
-    logic [3:0] group_regs;
-
-    always_comb begin
-        unique case (vlmul_i)
-            LMUL_2:    group_regs = 4'd2;
-            LMUL_4:    group_regs = 4'd4;
-            LMUL_8:    group_regs = 4'd8;
-            LMUL_RSVD: group_regs = 4'd0;
-            default:   group_regs = 4'd1;
-        endcase
-    end
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
@@ -234,7 +221,7 @@ module vectorLSU
                 next_state = VLSU_DELAY;
 
             VLSU_DELAY:
-                if (reg_count < group_regs && !vector_process_done) begin
+                if (reg_count < regs_in_group(vlmul_i) && !vector_process_done) begin
                     if (reg_in_one_access)
                         next_state = VLSU_LAST_CYCLE;
                     else
