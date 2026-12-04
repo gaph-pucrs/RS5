@@ -691,6 +691,19 @@ package RS5_pkg;
         LMUL_1_2  = 3'b111
     } vlmul_e;
 
+    /* vl and the counts of elements compared with it, as wide as the vl CSR */
+    typedef logic [31:0] vl_t;
+
+    /* Registers of a group: 1 for the fractional LMUL; the reserved encoding sets vill and never executes */
+    function automatic logic [3:0] regs_in_group(vlmul_e lmul);
+        unique case (lmul)
+            LMUL_2:  return 4'd2;
+            LMUL_4:  return 4'd4;
+            LMUL_8:  return 4'd8;
+            default: return 4'd1;
+        endcase
+    endfunction
+
 
     typedef enum  logic[2:0] {
         OPIVV = 3'b000,

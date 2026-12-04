@@ -34,8 +34,8 @@ module vectorSlide
     input  vew_e                        vsew_i,
     input  vlmul_e                      vlmul_i,
     /* Elements below vl in the destination register, and in the next ones */
-    input  logic [$bits(VLEN)-1:0]      vl_i,
-    input  logic [$bits(VLEN)-1:0]      vl_next_i,
+    input  vl_t                         vl_i,
+    input  vl_t                         vl_next_i,
 
     output logic [VLEN-1:0]             result_o
 );
@@ -45,8 +45,7 @@ module vectorSlide
     /* A count of bytes, from 0 to VLENB */
     typedef logic [$clog2(VLENB):0] byte_count_t;
 
-    /* Registers in the group, and bytes of the source register below VLMAX with a fractional LMUL */
-    logic [3:0]  lmul_regs;
+    /* Bytes of the source register below VLMAX with a fractional LMUL */
     byte_count_t vlmax_bytes;
 
     /* Sliding down, a source register past the group is 0, and so are the bytes at or above VLMAX of the
@@ -62,17 +61,8 @@ module vectorSlide
      * below vl, in the register where vl ends (vslide1down) */
     logic [VLEN-1:0]        scalar_replicated;
     logic                   scalar_in_reg;
-    logic [$bits(VLEN)-1:0] scalar_index;
+    vl_t                    scalar_index;
     logic [VLEN-1:0]        result_slide;
-
-    always_comb begin
-        unique case (vlmul_i)
-            LMUL_2:   lmul_regs = 4'd2;
-            LMUL_4:   lmul_regs = 4'd4;
-            LMUL_8:   lmul_regs = 4'd8;
-            default:  lmul_regs = 4'd1;
-        endcase
-    end
 
     always_comb begin
         unique case (vlmul_i)
@@ -83,8 +73,8 @@ module vectorSlide
         endcase
     end
 
-    assign lower_in_group = ({3'b0, dest_reg_i} + {1'b0, offset_regs_i})        < {3'b0, lmul_regs};
-    assign upper_in_group = ({3'b0, dest_reg_i} + {1'b0, offset_regs_i} + 7'd1) < {3'b0, lmul_regs};
+    assign lower_in_group = ({3'b0, dest_reg_i} + {1'b0, offset_regs_i})        < {3'b0, regs_in_group(vlmul_i)};
+    assign upper_in_group = ({3'b0, dest_reg_i} + {1'b0, offset_regs_i} + 7'd1) < {3'b0, regs_in_group(vlmul_i)};
 
     always_comb begin
         src_lower = lower_i;

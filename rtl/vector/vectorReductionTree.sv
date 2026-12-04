@@ -21,7 +21,7 @@ module vectorReductionTree
     input  logic [(VLEN/SEW)-1:0][SEW-1:0] elements_i,
     input  logic [SEW-1:0]                 accumulator_i,
 
-    input  logic [$bits(VLEN)-1:0]         vl_i,
+    input  vl_t                            vl_i,
     input  logic                           vm_i,
     /* Mask of the elements of this pass */
     input  logic [(VLEN/SEW)-1:0]          mask_i,
@@ -34,10 +34,11 @@ module vectorReductionTree
 
     logic [ELEMENTS_PER_REG-1:0][SEW-1:0] level [STAGES:0];
 
-    assign result_o = {level[STAGES][0]};
+    assign result_o = level[STAGES][0];
 
     always_comb begin
-        // First Level
+        /* Level 0: element 0 combined with the accumulator, then the other active elements; inactive ones get
+         * the identity of RED_OP */
         for (int i = 0; i < ELEMENTS_PER_REG; i++) begin
             if (i == 0) begin
                 if ((vm_i || mask_i[0]) && i < vl_i) begin
@@ -75,7 +76,7 @@ module vectorReductionTree
             end
         end
 
-        // Other Levels
+        /* Each level combines pairs of the level below */
         for (int i = 0; i < STAGES; i++) begin
             for (int j = 0; j < ELEMENTS_PER_REG/(2**(i+1)); j++) begin
                 if (RED_OP == RED_MINU) begin

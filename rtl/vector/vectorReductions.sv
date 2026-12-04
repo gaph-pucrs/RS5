@@ -38,7 +38,7 @@ module vectorReductions
 
     input  vew_e                        vsew_i,
     input  logic [3:0]                  alu_step_i,
-    input  logic [$bits(VLEN)-1:0]      vl_i,
+    input  vl_t                         vl_i,
     input  logic                        vm_i,
 
     input  logic [7:0][(VLEN/ 8)-1:0]   mask_sew8_i,

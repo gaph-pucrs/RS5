@@ -11,8 +11,6 @@
 
 `include "RS5_pkg.sv"
 
-/* verilator lint_off WIDTHEXPAND */
-/* verilator lint_off WIDTHTRUNC */
 module vectorUnit
     import RS5_pkg::*;
 #(
@@ -79,7 +77,7 @@ module vectorUnit
     output  logic                  load_fault_suppressed_o
 );
 
-    localparam VLENB = VLEN/8;
+    localparam int VLENB = VLEN/8;
 
     /* Signals used before the section that drives them */
     vector_states_e         next_state;
@@ -89,7 +87,7 @@ module vectorUnit
     logic [4:0]             dest_step;
     /* Fault-only-first: vl trimmed when the instruction ends */
     logic                   vl_trim_write;
-    logic [$bits(VLEN)-1:0] vl_trim;
+    vl_t                    vl_trim;
     logic [4:0]             vs1_addr, vs2_addr, vd_addr_write;
     logic [VLENB-1:0]       write_enable;
     logic [VLEN-1:0]        vs1_data, vs2_data, v0_mask;
@@ -124,7 +122,7 @@ module vectorUnit
     assign rs2 = instruction_i[24:20];
     assign vm  = instruction_i[25];
 
-    assign zimm     = {instruction_i[30:20]};
+    assign zimm     = instruction_i[30:20];
 
     assign op_vload  = enable_i && vctrl_i.load;
     assign op_vstore = enable_i && vctrl_i.store;
@@ -177,7 +175,7 @@ module vectorUnit
 
     vew_e                   vsew;
     vlmul_e                 vlmul;
-    logic [$bits(VLEN)-1:0] vl, vl_next;
+    vl_t                    vl, vl_next;
     logic [VLEN-1:0]        vl_bits;
 
     vectorCSRs #(
@@ -239,14 +237,7 @@ module vectorUnit
     logic [2:0] field_count;
     logic [4:0] field_vd, field_vd_r;
 
-    always_comb begin
-        unique case (vlmul)
-            LMUL_2:  lmul_regs = 4'd2;
-            LMUL_4:  lmul_regs = 4'd4;
-            LMUL_8:  lmul_regs = 4'd8;
-            default: lmul_regs = 4'd1;
-        endcase
-    end
+    assign lmul_regs = regs_in_group(vlmul);
 
     assign lmul_ge1 = (vlmul inside {LMUL_1, LMUL_2, LMUL_4, LMUL_8});
 
@@ -256,14 +247,7 @@ module vectorUnit
     assign mem_emul_legal        = (mem_emul_log2 >= -4'sd3) && (mem_emul_log2 <= 4'sd3);
     assign mem_emul              = vlmul_e'(mem_emul_log2[2:0]);
 
-    always_comb begin
-        unique case (mem_emul)
-            LMUL_2:  mem_emul_regs = 5'd2;
-            LMUL_4:  mem_emul_regs = 5'd4;
-            LMUL_8:  mem_emul_regs = 5'd8;
-            default: mem_emul_regs = 5'd1;
-        endcase
-    end
+    assign mem_emul_regs = {1'b0, regs_in_group(mem_emul)};
 
     assign mem_index_wider    = mem_indexed && (vctrl_i.mem_eew > vsew);
     assign mem_index_narrower = mem_indexed && (vctrl_i.mem_eew < vsew);
@@ -305,8 +289,12 @@ module vectorUnit
 // Effective SEW and LMUL
 //////////////////////////////////////////////////////////////////////////////
 
-    vew_e   vsew_effective;
-    vlmul_e vlmul_effective;
+    vew_e       vsew_effective;
+    vlmul_e     vlmul_effective;
+    /* Registers minus one of vmv<nr>r (in simm) and of the whole register loads and stores (in nf) */
+    logic [2:0] whole_reg_count;
+
+    assign whole_reg_count = vctrl_i.vmvr ? instruction_i[17:15] : vctrl_i.mem_nf;
 
     always_comb begin
         if (vctrl_i.widening || vctrl_i.widening_reduction || vctrl_i.narrowing) begin
@@ -315,10 +303,8 @@ module vectorUnit
                     vsew_effective = EW16;
                 EW16:
                     vsew_effective = EW32;
-                default: begin
+                default:
                     vsew_effective = vsew;
-                    //$error("Widening operations with VSEW=32b are not supported");
-                end
             endcase
         end
         else if (mem_data_eew_is_width) begin
@@ -333,16 +319,8 @@ module vectorUnit
         if (vctrl_i.vmvxs || vctrl_i.vmvsx || mask_full_result) begin
             vlmul_effective = LMUL_1;
         end
-        else if (vctrl_i.vmvr) begin
-            unique case (instruction_i[17:15])
-                3'h1:    vlmul_effective = LMUL_2;
-                3'h3:    vlmul_effective = LMUL_4;
-                3'h7:    vlmul_effective = LMUL_8;
-                default: vlmul_effective = LMUL_1;
-            endcase
-        end
-        else if (whole_reg_load_store) begin
-            unique case (vctrl_i.mem_nf)
+        else if (vctrl_i.vmvr || whole_reg_load_store) begin
+            unique case (whole_reg_count)
                 3'h1:    vlmul_effective = LMUL_2;
                 3'h3:    vlmul_effective = LMUL_4;
                 3'h7:    vlmul_effective = LMUL_8;
@@ -352,11 +330,9 @@ module vectorUnit
         else if (mask_load_store) begin
             vlmul_effective = LMUL_1;
         end
-        else if (mem_data_eew_is_width) begin
-            vlmul_effective = mem_emul;
-        end
-        /* Indexed with wider offsets: one pass per register of offsets */
-        else if (mem_index_wider) begin
+        /* The data of the loads and stores is at EMUL; an indexed access with wider offsets takes one pass per
+         * register of offsets */
+        else if (mem_data_eew_is_width || mem_index_wider) begin
             vlmul_effective = mem_emul;
         end
         else if (vctrl_i.widening || vctrl_i.widening_reduction || vctrl_i.narrowing) begin
@@ -367,10 +343,8 @@ module vectorUnit
                     vlmul_effective = LMUL_4;
                 LMUL_4:
                     vlmul_effective = LMUL_8;
-                LMUL_8: begin
+                LMUL_8:
                     vlmul_effective = LMUL_8;
-                    //$error("Widening operations with LMUL=8 are not supported");
-                end
                 default:
                     vlmul_effective = vlmul;
             endcase
@@ -622,7 +596,7 @@ module vectorUnit
     assign hold = hold_alu | hold_lsu;
     assign unit_idle = (state != V_EXEC);
 
-    assign hazard_detected = (unit_idle && |write_enable == 1'b1 && (vs1_addr == vd_addr_write || vs2_addr == vd_addr_write));
+    assign hazard_detected = (unit_idle && |write_enable && (vs1_addr == vd_addr_write || vs2_addr == vd_addr_write));
     assign exec_last_cycle = (state == V_EXEC) && (next_state != V_EXEC);
 
     assign hold_o = enable_i && (next_state != V_IDLE || hazard_detected);
@@ -635,15 +609,8 @@ module vectorUnit
     always_comb begin
         if (vctrl_i.widening_reduction && vlmul == LMUL_8)
             dest_reg_steps = 5'd16;
-        else begin
-            unique case (vlmul_effective)
-                LMUL_2:    dest_reg_steps = 5'd2;
-                LMUL_4:    dest_reg_steps = 5'd4;
-                LMUL_8:    dest_reg_steps = 5'd8;
-                LMUL_RSVD: dest_reg_steps = 5'd0;
-                default:   dest_reg_steps = 5'd1;
-            endcase
-        end
+        else
+            dest_reg_steps = {1'b0, regs_in_group(vlmul_effective)};
     end
 
     assign dest_regs_done = (dest_step >= dest_reg_steps) || vector_process_done;
@@ -740,7 +707,7 @@ module vectorUnit
         else if (!should_stall) begin
             if (next_state != V_EXEC)
                 read_step <= 0;
-            else if (next_state == V_EXEC && !hold)
+            else if (!hold)
                 read_step <= read_step + 1;
         end
 
@@ -750,7 +717,7 @@ module vectorUnit
         else if (!should_stall) begin
             if (next_state != V_EXEC)
                 dest_step <= 0;
-            else if (next_state == V_EXEC && dest_reg_step)
+            else if (dest_reg_step)
                 dest_step <= dest_step + 1;
         end
 
@@ -759,7 +726,7 @@ module vectorUnit
             alu_step <= 0;
         else if (!should_stall) begin
             if (vctrl_i.widening_multiply && dest_reg_step)
-                alu_step <= dest_step;
+                alu_step <= 4'(dest_step);
             else if (!hold)
                 alu_step <= read_step;
         end
@@ -788,8 +755,8 @@ module vectorUnit
 // Vector length
 //////////////////////////////////////////////////////////////////////////////
 
-    logic [$bits(VLEN)-1:0] vl_curr_reg, vl_next_reg;
-    logic [$bits(VLEN)-1:0] total_elements_processed;
+    vl_t vl_curr_reg, vl_next_reg;
+    vl_t total_elements_processed;
 
     assign vl_next_reg = ($signed(vl_curr_reg - elements_per_reg) >= 0)
                         ? vl_curr_reg - elements_per_reg
@@ -803,11 +770,12 @@ module vectorUnit
                 vl_curr_reg <= 0;
             else if (whole_reg_instruction)
                 vl_curr_reg <= '1;
+            /* A mask load or store moves ceil(vl/8) bytes */
             else if (mask_load_store)
-                vl_curr_reg <= (vl >> 3) + ((vl[2:0] & 3'h7) != 3'h0 ? 1 : 0);
-            else if (unit_idle && next_state == V_EXEC)
+                vl_curr_reg <= (vl + 7) >> 3;
+            else if (unit_idle)
                 vl_curr_reg <= vl;
-            else if (next_state == V_EXEC && !hold)
+            else if (!hold)
                 vl_curr_reg <= vl_next_reg;
         end
 
@@ -831,7 +799,7 @@ module vectorUnit
      * such element when the instruction ends. The other elements are loaded as usual, and the faulting
      * accesses write unspecified values, which the spec allows past the trimmed vl. */
     logic                   instruction_done;
-    logic [$bits(VLEN)-1:0] fault_element;
+    vl_t                    fault_element;
     logic                   vl_trim_valid;
 
     assign instruction_done        = !should_stall && !hold && exec_last_cycle && next_state == V_IDLE;
@@ -862,46 +830,48 @@ module vectorUnit
     /* Each destination register c is the low half of {upper, lower}, two consecutive source registers (lower
      * on the vs2 port, upper on the vs1 port) shifted down by bytes. A register read outside the group is
      * zeroed by vectorSlide (vslidedown) or only feeds elements that are not written (vslideup) */
-    localparam int SLIDE_BYTE_BITS = $clog2(VLENB);
+    localparam int SLIDE_BYTE_BITS   = $clog2(VLENB);
+    localparam int SLIDE_OFFSET_BITS = $clog2(VLEN) + 1;
+    localparam int SLIDE_TOTAL_BITS  = SLIDE_BYTE_BITS + 6;
 
     /* The offset in elements is the immediate or x[rs1], unsigned and clamped to VLEN, which is not below
      * VLMAX: up to 4*VLEN bytes, 32 registers, split in slide_offset_regs and slide_offset_bytes */
-    logic [$clog2(VLEN):0]      slide_offset;
-    logic [SLIDE_BYTE_BITS+5:0] slide_offset_total_bytes;
-    logic [5:0]                 slide_offset_regs;
-    logic [SLIDE_BYTE_BITS-1:0] slide_offset_bytes;
+    logic [SLIDE_OFFSET_BITS-1:0] slide_offset;
+    logic [SLIDE_TOTAL_BITS-1:0]  slide_offset_total_bytes;
+    logic [5:0]                   slide_offset_regs;
+    logic [SLIDE_BYTE_BITS-1:0]   slide_offset_bytes;
 
-    logic [5:0]                 slide_offset_regs_r;
-    logic [SLIDE_BYTE_BITS-1:0] slide_offset_bytes_r;
-    logic [SLIDE_BYTE_BITS-1:0] slide_shift_r;
-    logic [4:0]                 slide_lower_base_r;
-    logic [4:0]                 slide_upper_base_r;
+    logic [5:0]                   slide_offset_regs_r;
+    logic [SLIDE_BYTE_BITS-1:0]   slide_offset_bytes_r;
+    logic [SLIDE_BYTE_BITS-1:0]   slide_shift_r;
+    logic [4:0]                   slide_lower_base_r;
+    logic [4:0]                   slide_upper_base_r;
 
     /* vslideup does not write the elements below the offset: the destination registers before offset_regs
      * and, in register offset_regs, the bytes below offset_bytes */
-    logic [VLENB-1:0] slide_up_write;
+    logic [VLENB-1:0]             slide_up_write;
 
     /* vslide1up and vslide1down move one element, with no setup cycle: the offset in registers is 0 and the
      * shift is SEW bytes down, or VLENB - SEW bytes for vslide1up, which reads upper = vs2[c] and lower =
      * vs2[c - 1] */
-    logic [SLIDE_BYTE_BITS-1:0] slide_sew_bytes;
-    logic [SLIDE_BYTE_BITS-1:0] slide_shift;
-    logic [5:0]                 slide_alu_offset_regs;
+    logic [SLIDE_BYTE_BITS-1:0]   slide_sew_bytes;
+    logic [SLIDE_BYTE_BITS-1:0]   slide_shift;
+    logic [5:0]                   slide_alu_offset_regs;
 
     assign slide_setup = VSlideEnable && state == V_IDLE && op_vector && vctrl_i.slide_rs1_offset;
 
     always_comb begin
         if (vctrl_i.form == F_I)
-            slide_offset = {27'b0, rs1};
+            slide_offset = SLIDE_OFFSET_BITS'(rs1);
         else if (op1_scalar_i >= VLEN)
-            slide_offset = VLEN;
+            slide_offset = SLIDE_OFFSET_BITS'(VLEN);
         else
-            slide_offset = op1_scalar_i;
+            slide_offset = SLIDE_OFFSET_BITS'(op1_scalar_i);
 
         unique case (vsew)
-            EW8:     slide_offset_total_bytes = slide_offset;
-            EW16:    slide_offset_total_bytes = slide_offset << 1;
-            default: slide_offset_total_bytes = slide_offset << 2;
+            EW8:     slide_offset_total_bytes = SLIDE_TOTAL_BITS'(slide_offset);
+            EW16:    slide_offset_total_bytes = SLIDE_TOTAL_BITS'(slide_offset) << 1;
+            default: slide_offset_total_bytes = SLIDE_TOTAL_BITS'(slide_offset) << 2;
         endcase
     end
 
@@ -1164,15 +1134,14 @@ module vectorUnit
         end
     end
 
+    /* The immediate is zero-extended for the shifts and sign-extended for the others */
     always_comb begin
-        // unsigned
         if (vctrl_i.shift) begin
             unique case (vsew_effective)
                 EW8:     imm_replicated = {(VLENB  ){ 3'h0, rs1}};
                 EW16:    imm_replicated = {(VLENB/2){11'h0, rs1}};
                 default: imm_replicated = {(VLENB/4){27'h0, rs1}};
             endcase
-        // signed
         end
         else begin
             unique case (vsew)
@@ -1260,10 +1229,7 @@ module vectorUnit
             second_operand <= '0;
         end
         else if (!should_stall && !hold) begin
-            if (op_vstore) begin
-                second_operand <= vs1_data;
-            end
-            else if (VSlideEnable && op_vector && (vctrl_i.slide1 || vctrl_i.slide_rs1_offset)) begin
+            if (op_vstore || (VSlideEnable && op_vector && (vctrl_i.slide1 || vctrl_i.slide_rs1_offset))) begin
                 second_operand <= vs1_data;
             end
             /* vrgather.vx and .vi run as vmv.v.x with the gathered element */
@@ -1484,7 +1450,6 @@ module vectorUnit
      * may already be in execute, so vm and the mask source are registered like mask_instruction_r */
     logic            compare_vm_r;
     logic            compare_v0_copy_r;
-    logic [VLEN-1:0] compare_body;
     logic [VLEN-1:0] compare_active;
     logic [VLEN-1:0] result_compare;
     logic [VLEN-1:0] result_mask_new;
@@ -1527,8 +1492,7 @@ module vectorUnit
     end
 
     /* Elements below vl */
-    assign compare_body   = vl_bits;
-    assign compare_active = compare_body & (compare_vm_r ? '1 : (compare_v0_copy_r ? third_operand : v0_mask));
+    assign compare_active = vl_bits & (compare_vm_r ? '1 : (compare_v0_copy_r ? third_operand : v0_mask));
     /* The mask logical and set-first results are whole registers, the compares come from the mask bits of the
      * ALU */
     assign result_mask_new = mask_full_result_r ? result_alu : result_alu_mask;
@@ -1583,7 +1547,7 @@ module vectorUnit
     /* Elements below vl in the destination register being written. In the hold_widening scheme, vl_curr_reg
      * counts from the first element of the source register, so the second destination register (odd
      * alu_step) starts half a source register later */
-    logic [$bits(VLEN)-1:0] vl_write;
+    vl_t vl_write;
 
     /* A gather starts with no write of the instruction before pending, and the vector unit does not write
      * while it runs */
@@ -1611,9 +1575,9 @@ module vectorUnit
                     write_enable <= '0;
                 else begin
                     unique case (vsew_effective)
-                        EW8:     write_enable <= {'0, 1'b1};
-                        EW16:    write_enable <= {'0, 2'b11};
-                        default: write_enable <= {'0, 4'b1111};
+                        EW8:     write_enable <= VLENB'(1'b1);
+                        EW16:    write_enable <= VLENB'(2'b11);
+                        default: write_enable <= VLENB'(4'b1111);
                     endcase
                 end
             end
@@ -1745,5 +1709,3 @@ module vectorUnit
     end
 
 endmodule
-/* verilator lint_on WIDTHEXPAND */
-/* verilator lint_on WIDTHTRUNC */

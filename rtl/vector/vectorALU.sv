@@ -44,10 +44,10 @@ module vectorALU
     input  logic [3:0]                  read_step_i,
     input  logic [3:0]                  alu_step_i,
     input  vlmul_e                      vlmul_i,
-    input  logic[$bits(VLEN)-1:0]       vl_i,
+    input  vl_t                         vl_i,
     /* Used by vslide1down, unused with VSlideEnable = 0 */
     /* verilator lint_off UNUSEDSIGNAL */
-    input  logic[$bits(VLEN)-1:0]       vl_next_i,
+    input  vl_t                         vl_next_i,
     /* verilator lint_on  UNUSEDSIGNAL */
     input  logic                        vm_i,
     input  logic [7:0][(VLEN/ 8)-1:0]   mask_sew8_i,
@@ -255,20 +255,10 @@ module vectorALU
 // Multiplication
 //////////////////////////////////////////////////////////////////////////////
 
-    logic [3:0] group_regs;
-    logic       ended_acc;
-    logic       mult_enable;
+    logic ended_acc;
+    logic mult_enable;
 
-    always_comb begin
-        unique case (vlmul_i)
-            LMUL_2:  group_regs = 4'd2;
-            LMUL_4:  group_regs = 4'd4;
-            LMUL_8:  group_regs = 4'd8;
-            default: group_regs = 4'd1;
-        endcase
-    end
-
-    assign ended_acc   = vctrl_i.accumulate && read_step_i > group_regs;
+    assign ended_acc   = vctrl_i.accumulate && read_step_i > regs_in_group(vlmul_i);
     assign mult_enable = multiply_instruction_i && !ended_acc && (alu_phase == PH_FIRST);
 
 //////////////////////////////////////////////////////////////////////////////

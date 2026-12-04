@@ -36,19 +36,16 @@ module vectorCSRs
 
     output  vew_e                   vsew_o,
     output  vlmul_e                 vlmul_o,
-    output  logic [$bits(VLEN)-1:0] vl_o,
-    output  logic [$bits(VLEN)-1:0] vl_next_o,
+    output  vl_t                    vl_o,
+    output  vl_t                    vl_next_o,
     /* Bit i set for the elements i below vl, written with vl */
     output  logic [VLEN-1:0]        vl_bits_o,
     /* A fault-only-first load trims vl to vl_trim_value_i */
     input   logic                   vl_trim_i,
-    input   logic [$bits(VLEN)-1:0] vl_trim_value_i
+    input   vl_t                    vl_trim_value_i
 );
 
     localparam int VLENB = VLEN/8;
-
-    /* A value of vl */
-    typedef logic [$bits(VLEN)-1:0] vl_t;
 
 //////////////////////////////////////////////////////////////////////////////
 // vtype
