@@ -48,8 +48,8 @@ module vectorLSU
     /* verilator lint_off UNUSEDSIGNAL */
     input  logic [3:0]                alu_step_i,
     /* verilator lint_on UNUSEDSIGNAL */
-    input  logic [$bits(VLEN)-1:0]    vl_i,
-    input  logic [$bits(VLEN)-1:0]    vl_curr_reg_i,
+    input  logic [$clog2(VLEN):0]     vl_i,
+    input  logic [$clog2(VLEN):0]     vl_curr_reg_i,
     input  logic                      vm_i,
     input  logic [7:0][(VLEN/ 8)-1:0] mask_sew8_i,
     input  logic [7:0][(VLEN/16)-1:0] mask_sew16_i,
@@ -58,7 +58,7 @@ module vectorLSU
     output logic                      hold_o,
     /* Index of the first element of the access issued in the previous cycle, whose access fault reaches
      * execute in this one */
-    output logic [$bits(VLEN)-1:0]    fault_element_o,
+    output logic [$clog2(VLEN):0]     fault_element_o,
 
     output logic [31:0]               mem_address_o,
     output logic                      mem_read_enable_o,
@@ -73,6 +73,7 @@ module vectorLSU
     localparam int ELEMENTS_PER_ACCESS_EW8  = BUS_WIDTH/8;
     localparam int ELEMENTS_PER_ACCESS_EW16 = BUS_WIDTH/16;
     localparam int ELEMENTS_PER_ACCESS_EW32 = BUS_WIDTH/32;
+    localparam int VL_BITS                  = $clog2(VLEN) + 1;
 
     vector_lsu_states_e      next_state, state;
 
@@ -82,7 +83,7 @@ module vectorLSU
     logic [$bits(VLENB)-1:0] elements_per_reg;
     logic [$bits(VLENB)-1:0] cycle_elements, next_reg_elements;
     logic [$bits(VLENB)-1:0] reg_elements;
-    logic [$bits(VLEN)-1:0]  total_elements;
+    logic [$clog2(VLEN):0]   total_elements;
     logic [3:0]              reg_count;
 
 //////////////////////////////////////////////////////////////////////////////
@@ -331,7 +332,7 @@ module vectorLSU
             if (state == VLSU_IDLE)
                 total_elements <= '0;
             else if (!indexed_wait_update_index_reg && state != VLSU_DELAY)
-                total_elements <= total_elements + cycle_elements;
+                total_elements <= VL_BITS'(total_elements + cycle_elements);
         end
     end
 

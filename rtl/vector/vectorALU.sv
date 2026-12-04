@@ -44,10 +44,10 @@ module vectorALU
     input  logic [3:0]                  read_step_i,
     input  logic [3:0]                  alu_step_i,
     input  vlmul_e                      vlmul_i,
-    input  vl_t                         vl_i,
+    input  logic [$clog2(VLEN):0]       vl_i,
     /* Used by vslide1down, unused with VSlideEnable = 0 */
     /* verilator lint_off UNUSEDSIGNAL */
-    input  vl_t                         vl_next_i,
+    input  logic [$clog2(VLEN):0]       vl_next_i,
     /* verilator lint_on  UNUSEDSIGNAL */
     input  logic                        vm_i,
     input  logic [7:0][(VLEN/ 8)-1:0]   mask_sew8_i,

@@ -77,7 +77,8 @@ module vectorUnit
     output  logic                  load_fault_suppressed_o
 );
 
-    localparam int VLENB = VLEN/8;
+    localparam int VLENB   = VLEN/8;
+    localparam int VL_BITS = $clog2(VLEN) + 1;
 
     /* Signals used before the section that drives them */
     vector_states_e         next_state;
@@ -87,7 +88,7 @@ module vectorUnit
     logic [4:0]             dest_step;
     /* Fault-only-first: vl trimmed when the instruction ends */
     logic                   vl_trim_write;
-    vl_t                    vl_trim;
+    logic [$clog2(VLEN):0]  vl_trim;
     logic [4:0]             vs1_addr, vs2_addr, vd_addr_write;
     logic [VLENB-1:0]       write_enable;
     logic [VLEN-1:0]        vs1_data, vs2_data, v0_mask;
@@ -175,7 +176,7 @@ module vectorUnit
 
     vew_e                   vsew;
     vlmul_e                 vlmul;
-    vl_t                    vl, vl_next;
+    logic [$clog2(VLEN):0]  vl, vl_next;
     logic [VLEN-1:0]        vl_bits;
 
     vectorCSRs #(
@@ -755,12 +756,12 @@ module vectorUnit
 // Vector length
 //////////////////////////////////////////////////////////////////////////////
 
-    vl_t vl_curr_reg, vl_next_reg;
-    vl_t total_elements_processed;
+    logic [$clog2(VLEN):0] vl_curr_reg, vl_next_reg;
+    logic [$clog2(VLEN):0] total_elements_processed;
 
-    assign vl_next_reg = ($signed(vl_curr_reg - elements_per_reg) >= 0)
-                        ? vl_curr_reg - elements_per_reg
-                        : 0;
+    assign vl_next_reg = ($signed(32'(vl_curr_reg) - elements_per_reg) >= 0)
+                        ? VL_BITS'(32'(vl_curr_reg) - elements_per_reg)
+                        : '0;
 
     always_ff @(posedge clk or negedge reset_n)
         if (!reset_n)
@@ -786,7 +787,7 @@ module vectorUnit
             if (next_state != V_EXEC)
                 total_elements_processed <= 0;
             else if (!hold)
-                total_elements_processed <= total_elements_processed + elements_per_reg;
+                total_elements_processed <= VL_BITS'(total_elements_processed + elements_per_reg);
         end
 
     assign vector_process_done = (total_elements_processed >= vl && !whole_reg_instruction && op_vector);
@@ -799,7 +800,7 @@ module vectorUnit
      * such element when the instruction ends. The other elements are loaded as usual, and the faulting
      * accesses write unspecified values, which the spec allows past the trimmed vl. */
     logic                   instruction_done;
-    vl_t                    fault_element;
+    logic [$clog2(VLEN):0]  fault_element;
     logic                   vl_trim_valid;
 
     assign instruction_done        = !should_stall && !hold && exec_last_cycle && next_state == V_IDLE;
@@ -1361,7 +1362,7 @@ module vectorUnit
     vew_e                    vsew_alu_r;
     logic [$bits(VLENB)-1:0] elements_per_reg_r;
 
-    logic [$bits(VLEN )-1:0] vl_reductions;
+    logic [$clog2(VLEN):0]   vl_reductions;
 
     assign vsew_alu = (vctrl_i.ext_sel == EXT_NONE) ? vsew : vsew_effective;
 
@@ -1376,8 +1377,8 @@ module vectorUnit
         end
     end
 
-    assign vl_reductions = (vl_curr_reg > elements_per_reg_r)
-                            ? elements_per_reg_r
+    assign vl_reductions = (32'(vl_curr_reg) > elements_per_reg_r)
+                            ? VL_BITS'(elements_per_reg_r)
                             : vl_curr_reg;
 
     vectorALU #(
@@ -1547,7 +1548,7 @@ module vectorUnit
     /* Elements below vl in the destination register being written. In the hold_widening scheme, vl_curr_reg
      * counts from the first element of the source register, so the second destination register (odd
      * alu_step) starts half a source register later */
-    vl_t vl_write;
+    logic [$clog2(VLEN):0] vl_write;
 
     /* A gather starts with no write of the instruction before pending, and the vector unit does not write
      * while it runs */
@@ -1558,8 +1559,8 @@ module vectorUnit
     always_comb begin
         if (!(vctrl_i.widening_multiply && alu_step[0]))
             vl_write = vl_curr_reg;
-        else if (vl_curr_reg > (elements_per_reg >> 1))
-            vl_write = vl_curr_reg - (elements_per_reg >> 1);
+        else if (32'(vl_curr_reg) > (elements_per_reg >> 1))
+            vl_write = VL_BITS'(32'(vl_curr_reg) - (elements_per_reg >> 1));
         else
             vl_write = '0;
     end
@@ -1685,7 +1686,7 @@ module vectorUnit
 
     always_comb begin
         if (vctrl_i.vset) begin
-            res_scalar_o   = vl_next;
+            res_scalar_o   = 32'(vl_next);
             wr_en_scalar_o = 1'b1;
         end
         else if (vctrl_i.vmvxs) begin

@@ -36,16 +36,17 @@ module vectorCSRs
 
     output  vew_e                   vsew_o,
     output  vlmul_e                 vlmul_o,
-    output  vl_t                    vl_o,
-    output  vl_t                    vl_next_o,
+    output  logic [$clog2(VLEN):0]  vl_o,
+    output  logic [$clog2(VLEN):0]  vl_next_o,
     /* Bit i set for the elements i below vl, written with vl */
     output  logic [VLEN-1:0]        vl_bits_o,
     /* A fault-only-first load trims vl to vl_trim_value_i */
     input   logic                   vl_trim_i,
-    input   vl_t                    vl_trim_value_i
+    input   logic [$clog2(VLEN):0]  vl_trim_value_i
 );
 
-    localparam int VLENB = VLEN/8;
+    localparam int VLENB   = VLEN/8;
+    localparam int VL_BITS = $clog2(VLEN) + 1;
 
 //////////////////////////////////////////////////////////////////////////////
 // vtype
@@ -105,29 +106,29 @@ module vectorCSRs
 
     /* Elements of a register at the new SEW, and VLMAX, the elements of a group of LMUL registers */
     logic [$bits(VLENB)-1:0] elements_per_reg;
-    vl_t                     vlmax;
-    vl_t                     vl_requested;
+    logic [$clog2(VLEN):0]   vlmax;
+    logic [$clog2(VLEN):0]   vl_requested;
 
     assign elements_per_reg = VLENB >> vsew_next;
 
     always_comb begin
         unique case (vlmul_next)
-            LMUL_1_2:   vlmax = elements_per_reg >> 1;
-            LMUL_1_4:   vlmax = elements_per_reg >> 2;
-            LMUL_1_8:   vlmax = elements_per_reg >> 3;
-            default:    vlmax = elements_per_reg << vlmul_next;
+            LMUL_1_2:   vlmax = VL_BITS'(elements_per_reg >> 1);
+            LMUL_1_4:   vlmax = VL_BITS'(elements_per_reg >> 2);
+            LMUL_1_8:   vlmax = VL_BITS'(elements_per_reg >> 3);
+            default:    vlmax = VL_BITS'(elements_per_reg << vlmul_next);
         endcase
     end
 
     always_comb begin
         if (vector_operation_i == VSETIVLI)
-            vl_requested = (vl_t'(rs1_i) > vlmax) ? vlmax : vl_t'(rs1_i);
+            vl_requested = (32'(rs1_i) > 32'(vlmax)) ? vlmax : VL_BITS'(rs1_i);
         else if (rd_i != '0 && rs1_i == '0)
             vl_requested = vlmax;
         else if (rd_i == '0 && rs1_i == '0)
             vl_requested = vl_o;
         else
-            vl_requested = (op1_scalar_i > vlmax) ? vlmax : op1_scalar_i;
+            vl_requested = (op1_scalar_i > 32'(vlmax)) ? vlmax : VL_BITS'(op1_scalar_i);
     end
 
     /* With vill set, vl and rd are 0 */

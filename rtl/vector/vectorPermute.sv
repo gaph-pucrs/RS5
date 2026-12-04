@@ -35,7 +35,7 @@ module vectorPermute
     input  logic [31:0]                 op1_scalar_i,
     input  vew_e                        vsew_i,
     input  vlmul_e                      vlmul_i,
-    input  vl_t                         vl_i,
+    input  logic [$clog2(VLEN):0]       vl_i,
     input  logic [VLEN-1:0]             v0_mask_i,
 
     /* The vector unit is not in V_EXEC, with no write of the instruction before still to be done */
@@ -131,7 +131,7 @@ module vectorPermute
     logic                   writes_vd;
     logic                   start;
     /* Elements that stage 0 fetches: vl, or one for vrgather.vx and .vi */
-    vl_t                    fetch_count;
+    logic [$clog2(VLEN):0]  fetch_count;
     logic [ELEM_BITS-1:0]   stage0_elem;
     logic                   stage0_fire;
     logic                   stage1_valid, stage2_valid;

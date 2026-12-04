@@ -21,7 +21,7 @@ module vectorReductionTree
     input  logic [(VLEN/SEW)-1:0][SEW-1:0] elements_i,
     input  logic [SEW-1:0]                 accumulator_i,
 
-    input  vl_t                            vl_i,
+    input  logic [$clog2(VLEN):0]          vl_i,
     input  logic                           vm_i,
     /* Mask of the elements of this pass */
     input  logic [(VLEN/SEW)-1:0]          mask_i,

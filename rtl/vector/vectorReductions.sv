@@ -38,7 +38,7 @@ module vectorReductions
 
     input  vew_e                        vsew_i,
     input  logic [3:0]                  alu_step_i,
-    input  vl_t                         vl_i,
+    input  logic [$clog2(VLEN):0]       vl_i,
     input  logic                        vm_i,
 
     input  logic [7:0][(VLEN/ 8)-1:0]   mask_sew8_i,
@@ -49,7 +49,8 @@ module vectorReductions
     output logic [31:0]                 result_o
 );
 
-    localparam int VLENB = VLEN/8;
+    localparam int VLENB   = VLEN/8;
+    localparam int VL_BITS = $clog2(VLEN) + 1;
 
 //////////////////////////////////////////////////////////////////////////////
 // Mask
@@ -212,7 +213,7 @@ module vectorReductions
         )   reduction_tree_and (
             .elements_i    (and_operand),
             .accumulator_i (and_accumulator),
-            .vl_i          (VLEN/32),
+            .vl_i          (VL_BITS'(VLEN/32)),
             .vm_i          (1'b1),
             .mask_i        ('1),
             .result_o      (result_and_32b)
@@ -225,7 +226,7 @@ module vectorReductions
         )   reduction_tree_xor (
             .elements_i    (xor_operand),
             .accumulator_i (xor_accumulator),
-            .vl_i          (VLEN/32),
+            .vl_i          (VL_BITS'(VLEN/32)),
             .vm_i          (1'b1),
             .mask_i        ('1),
             .result_o      (result_xor_32b)

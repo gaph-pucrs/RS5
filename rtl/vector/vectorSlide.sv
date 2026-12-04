@@ -34,8 +34,8 @@ module vectorSlide
     input  vew_e                        vsew_i,
     input  vlmul_e                      vlmul_i,
     /* Elements below vl in the destination register, and in the next ones */
-    input  vl_t                         vl_i,
-    input  vl_t                         vl_next_i,
+    input  logic [$clog2(VLEN):0]       vl_i,
+    input  logic [$clog2(VLEN):0]       vl_next_i,
 
     output logic [VLEN-1:0]             result_o
 );
@@ -61,7 +61,7 @@ module vectorSlide
      * below vl, in the register where vl ends (vslide1down) */
     logic [VLEN-1:0]        scalar_replicated;
     logic                   scalar_in_reg;
-    vl_t                    scalar_index;
+    logic [$clog2(VLEN):0]  scalar_index;
     logic [VLEN-1:0]        result_slide;
 
     always_comb begin
@@ -112,7 +112,7 @@ module vectorSlide
     always_comb begin
         result_slide = slide_shifted;
         for (int b = 0; b < VLENB; b++)
-            if (scalar_in_reg && (b >> vsew_i) == scalar_index)
+            if (scalar_in_reg && (b >> vsew_i) == 32'(scalar_index))
                 result_slide[(8*b)+:8] = scalar_replicated[(8*b)+:8];
     end
 
