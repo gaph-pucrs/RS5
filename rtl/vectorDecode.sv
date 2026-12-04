@@ -80,9 +80,9 @@ module vectorDecode
     assign vs2    = instruction_i[24:20];
     assign is_mvv = (opCat == OPMVV);
 
-    ////////////////////////////////////////////////////////////////////////
-    // Instruction classes
-    ////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////////
+// Instruction classes
+//////////////////////////////////////////////////////////////////////////////
 
     /* An operation of a disabled class decodes as VNOP (illegal) */
     function automatic logic class_enabled(iTypeVector_e op);
@@ -107,9 +107,9 @@ module vectorDecode
         endcase
     endfunction
 
-    ////////////////////////////////////////////////////////////////////////
-    // Forms
-    ////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////////
+// Forms
+//////////////////////////////////////////////////////////////////////////////
 
     /* As in the opcode tables of the spec, each funct6 only exists in some of the forms V (.vv, .vs),
      * X (.vx) and I (.vi). Each table gives the operation of a funct6 and the mask of its forms, and the
@@ -127,9 +127,9 @@ module vectorDecode
         endcase
     end
 
-    ////////////////////////////////////////////////////////////////////////
-    // Configuration
-    ////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////////
+// Configuration
+//////////////////////////////////////////////////////////////////////////////
 
     always_comb begin
         unique case (instruction_i[31:30]) inside
@@ -140,9 +140,9 @@ module vectorDecode
         endcase
     end
 
-    ////////////////////////////////////////////////////////////////////////
-    // OPIVV, OPIVX, OPIVI
-    ////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////////
+// OPIVV, OPIVX, OPIVI
+//////////////////////////////////////////////////////////////////////////////
 
     /* vmv<nr>r.v: nr - 1 is in simm and must be 0, 1, 3 or 7 */
     logic vmvr_legal;
@@ -233,22 +233,20 @@ module vectorDecode
 
     assign decode_vector_opi = ((opi_forms & form) != '0) ? opi_op : VNOP;
 
-    ////////////////////////////////////////////////////////////////////////
-    // OPMVV, OPMVX
-    ////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////////
+// OPMVV, OPMVX
+//////////////////////////////////////////////////////////////////////////////
 
-    /* VXUNARY0 (OPMVV) selects by vs1: vzext and vsext by 4 are 00100 and */
-    /* 00101, by 2 are 00110 and 00111. By 8 (00010, 00011) needs SEW = 64 */
+    /* VXUNARY0 (OPMVV) selects by vs1: vzext and vsext by 4 are 00100 and 00101, by 2 are 00110 and 00111.
+     * By 8 (00010, 00011) needs SEW = 64 */
     iTypeVector_e vxunary0;
 
-    /* VMUNARY0 (OPMVV) selects by vs1: vmsbf, vmsof and vmsif are 00001, */
-    /* 00010 and 00011, viota is 10000 and vid, which requires vs2 = 0,   */
-    /* is 10001                                                           */
+    /* VMUNARY0 (OPMVV) selects by vs1: vmsbf, vmsof and vmsif are 00001, 00010 and 00011, viota is 10000
+     * and vid, which requires vs2 = 0, is 10001 */
     iTypeVector_e vmunary0;
 
-    /* VWXUNARY0 (OPMVV) selects by vs1: vmv.x.s, unmasked, is 00000, and  */
-    /* vcpop and vfirst are 10000 and 10001. VRXUNARY0 (OPMVX) is vmv.s.x, */
-    /* unmasked and with vs2 = 0                                           */
+    /* VWXUNARY0 (OPMVV) selects by vs1: vmv.x.s, unmasked, is 00000, and vcpop and vfirst are 10000 and
+     * 10001. VRXUNARY0 (OPMVX) is vmv.s.x, unmasked and with vs2 = 0 */
     iTypeVector_e vwxunary0;
 
     vForms_e      opm_forms;
@@ -355,15 +353,14 @@ module vectorDecode
 
     assign decode_vector_opm = ((opm_forms & form) != '0) ? opm_op : VNOP;
 
-    ////////////////////////////////////////////////////////////////////////
-    // OP-V
-    ////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////////
+// OP-V
+//////////////////////////////////////////////////////////////////////////////
 
     iTypeVector_e decode_vector_opv;
 
-    /* A masked instruction cannot write v0, unless it writes a mask */
-    /* (compares) or a scalar element (reductions). vcpop and vfirst */
-    /* write the scalar register rd                                  */
+    /* A masked instruction cannot write v0, unless it writes a mask (compares) or a scalar element
+     * (reductions). vcpop and vfirst write the scalar register rd */
     logic writes_v0_masked;
 
     always_comb begin
@@ -381,9 +378,9 @@ module vectorDecode
 
     assign decode_vector_arith = (writes_v0_masked || !class_enabled(decode_vector_opv)) ? VNOP : decode_vector_opv;
 
-    ////////////////////////////////////////////////////////////////////////
-    // LOAD-FP and STORE-FP
-    ////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////////
+// LOAD-FP and STORE-FP
+//////////////////////////////////////////////////////////////////////////////
 
     logic [2:0] nf;
     logic       mew;
@@ -468,17 +465,16 @@ module vectorDecode
 
     assign vector_invalid_o = (instruction_operation_i inside {VECTOR, VLOAD, VSTORE}) && (vector_operation_o == VNOP);
 
-    /* vset*, whole register loads/stores and vmv<nr>r do not depend on */
-    /* vtype, so they do not trap when vill is set                      */
+    /* vset*, whole register loads/stores and vmv<nr>r do not depend on vtype, so they do not trap when vill
+     * is set */
     assign vector_uses_vtype_o = !(vector_operation_o inside {VNOP, VSETVL, VSETVLI, VSETIVLI, VMVR, VLR, VSR});
 
-    ////////////////////////////////////////////////////////////////////////
-    // Vector control
-    ////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////////
+// Vector control
+//////////////////////////////////////////////////////////////////////////////
 
-    /* The vector unit reads these flags, registered with the operation,  */
-    /* instead of decoding the operation in its execute cycle. VNOP gives */
-    /* '0, as the decoder bubbles.                                         */
+    /* The vector unit reads these flags, registered with the operation, instead of decoding the operation in
+     * its execute cycle. VNOP gives '0, as the decoder bubbles */
     iTypeVector_e op;
 
     logic gather_vector;
@@ -559,23 +555,21 @@ module vectorDecode
         vector_ctrl_o.fixed_shift         = (op inside {VSSRL, VSSRA, VNCLIPU, VNCLIP});
         vector_ctrl_o.fixed_mul           = (op == VSMUL);
 
-        /* The adder computes a - b as a + ~b + 1. The magnitude compares and */
-        /* min/max subtract too, and the lanes take a >= b from the carry-out */
+        /* The adder computes a - b as a + ~b + 1. The magnitude compares and min/max subtract too, and the
+         * lanes take a >= b from the carry-out */
         vector_ctrl_o.is_sub              = (op inside {VSUB, VRSUB, VNMSAC, VNMSUB, VSBC, VMSBC,
                                                         VWSUBU, VWSUB, VWSUBU_W, VWSUB_W, VSSUBU, VSSUB, VASUBU, VASUB,
                                                         VMSLTU, VMSLT, VMSLEU, VMSLE, VMSGTU, VMSGT,
                                                         VMINU, VMIN, VMAXU, VMAX});
-        /* vadc, vsbc, and vmadc, vmsbc with vm = 0, take each element's carry */
-        /* or borrow from v0                                                    */
+        /* vadc, vsbc, and vmadc, vmsbc with vm = 0, take each element's carry or borrow from v0 */
         vector_ctrl_o.use_carry_in        = !vm && (op inside {VADC, VMADC, VSBC, VMSBC});
         /* v0 is data, not a mask: every body element is written */
         vector_ctrl_o.mask_is_data        = (op == VMERGE)
                                          || (VCarryEnable && (op inside {VADC, VMADC, VSBC, VMSBC}));
 
-        /* The sources are extended to the destination SEW: by 2 for the     */
-        /* widening add and subtract; for vzext and vsext, vs1 bit 1 is set  */
-        /* for the extension by 2 (00110, 00111) and clear for the extension */
-        /* by 4 (00100, 00101)                                               */
+        /* The sources are extended to the destination SEW: by 2 for the widening add and subtract; for vzext
+         * and vsext, vs1 bit 1 is set for the extension by 2 (00110, 00111) and clear for the extension by 4
+         * (00100, 00101) */
         if (vector_ctrl_o.integer_extension) begin
             if (vs1[1])
                 vector_ctrl_o.ext_sel = EXT_VF2;
