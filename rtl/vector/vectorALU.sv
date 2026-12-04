@@ -11,14 +11,11 @@
 
 `include "../RS5_pkg.sv"
 
-/* verilator lint_off WIDTHEXPAND */
-/* verilator lint_off WIDTHTRUNC */
 module vectorALU
     import RS5_pkg::*;
 #(
     parameter int VLEN                  = 64,
     parameter int LLEN                  = 32,
-    parameter int VLENB                 = 8,
     parameter bit VMinMaxEnable         = 1'b1,
     parameter bit VRedLogicEnable       = 1'b1,
     parameter bit VRedMinMaxEnable      = 1'b1,
@@ -33,71 +30,70 @@ module vectorALU
 ) (
     input  logic                        clk,
     input  logic                        reset_n,
-    input  logic                        stall,
+    input  logic                        stall_i,
 
-    input  logic [VLEN-1:0]             first_operand,
-    input  logic [VLEN-1:0]             second_operand,
-    input  logic [VLEN-1:0]             third_operand,
+    input  logic [VLEN-1:0]             first_operand_i,
+    input  logic [VLEN-1:0]             second_operand_i,
+    input  logic [VLEN-1:0]             third_operand_i,
     /* The scalar of the slides by one, unused with VSlideEnable = 0 */
     /* verilator lint_off UNUSEDSIGNAL */
-    input  logic [31:0]                 scalar_operand,
+    input  logic [31:0]                 scalar_operand_i,
     /* verilator lint_on  UNUSEDSIGNAL */
     /* The vector unit is not in V_EXEC */
     input  logic                        unit_idle_i,
-    input  logic [3:0]                  read_step,
-    input  logic [3:0]                  alu_step,
-    input  vlmul_e                      vlmul,
-    input  logic[$bits(VLEN)-1:0]       vl,
+    input  logic [3:0]                  read_step_i,
+    input  logic [3:0]                  alu_step_i,
+    input  vlmul_e                      vlmul_i,
+    input  logic[$bits(VLEN)-1:0]       vl_i,
     /* Used by vslide1down, unused with VSlideEnable = 0 */
     /* verilator lint_off UNUSEDSIGNAL */
-    input  logic[$bits(VLEN)-1:0]       vl_next,
+    input  logic[$bits(VLEN)-1:0]       vl_next_i,
     /* verilator lint_on  UNUSEDSIGNAL */
-    input  logic                        vm,
-    input  logic [7:0][ VLENB   -1:0]   mask_sew8,
-    input  logic [7:0][(VLENB/2)-1:0]   mask_sew16,
-    input  logic [7:0][(VLENB/4)-1:0]   mask_sew32,
-    /* Active bits of a mask source: below vl and, when masked, set in v0; */
-    /* unused with VMaskBitsEnable = 0                                     */
+    input  logic                        vm_i,
+    input  logic [7:0][(VLEN/ 8)-1:0]   mask_sew8_i,
+    input  logic [7:0][(VLEN/16)-1:0]   mask_sew16_i,
+    input  logic [7:0][(VLEN/32)-1:0]   mask_sew32_i,
+    /* Active bits of a mask source: below vl and, when masked, set in v0; unused with VMaskBitsEnable = 0 */
     /* verilator lint_off UNUSEDSIGNAL */
-    input  logic [VLEN-1:0]             mask_active,
+    input  logic [VLEN-1:0]             mask_active_i,
     /* verilator lint_on  UNUSEDSIGNAL */
 
     input  vector_ctrl_t                vctrl_i,
-    input  vew_e                        vsew,
+    input  vew_e                        vsew_i,
     /* The rounding mode of the fixed-point instructions */
     input  logic [1:0]                  vxrm_i,
-    /* Byte shift and offset in registers of the slides; unused with */
-    /* VSlideEnable = 0                                              */
+    /* Byte shift and offset in registers of the slides, unused with VSlideEnable = 0 */
     /* verilator lint_off UNUSEDSIGNAL */
-    input  logic [$clog2(VLENB)-1:0]    slide_shift_i,
+    input  logic [$clog2(VLEN/8)-1:0]   slide_shift_i,
     input  logic [5:0]                  slide_offset_regs_i,
     /* verilator lint_on  UNUSEDSIGNAL */
 
-    input  logic                        accumulate_instruction,
-    input  logic                        mask_instruction,
-    input  logic                        multiply_instruction,
-    input  logic                        reduction_instruction,
-    input  logic                        widening_instruction,
-    input  logic                        widening_accumulate,
-    input  logic                        widening_reduction,
+    input  logic                        accumulate_instruction_i,
+    input  logic                        mask_instruction_i,
+    input  logic                        multiply_instruction_i,
+    input  logic                        reduction_instruction_i,
+    input  logic                        widening_instruction_i,
+    input  logic                        widening_accumulate_i,
+    input  logic                        widening_reduction_i,
 
     output logic                        hold_o,
     output logic                        hold_widening_o,
     output logic [VLEN-1:0]             result_mask_o,
     output logic [VLEN-1:0]             result_o,
     /* The bytes of the fixed-point elements of result_o that saturated */
-    output logic [VLENB-1:0]            result_sat_o,
+    output logic [(VLEN/8)-1:0]         result_sat_o,
     /* vcpop and vfirst, valid in their last cycle */
     output logic [31:0]                 result_scalar_o
 );
 
-    localparam LANES = VLEN/LLEN;
+    localparam int VLENB = VLEN/8;
+    localparam int LANES = VLEN/LLEN;
 
     logic [LANES-1:0] hold_lanes;
+    logic             any_lane_hold;
     logic             hold_reductions;
     logic             hold_accumulation;
     logic             hold_mask;
-    logic             hold;
 
 //////////////////////////////////////////////////////////////////////////////
 // ALU phases
@@ -122,9 +118,9 @@ module vectorALU
         if (!reset_n) begin
             alu_phase <= PH_FIRST;
         end
-        else if (!stall) begin
-            if (widening_accumulate) begin
-                if (!hold) begin
+        else if (!stall_i) begin
+            if (widening_accumulate_i) begin
+                if (!any_lane_hold) begin
                     unique case (alu_phase)
                         PH_FIRST: alu_phase <= PH_WM_LO;
                         PH_WM_LO: alu_phase <= PH_WM_HI;
@@ -132,8 +128,8 @@ module vectorALU
                     endcase
                 end
             end
-            else if (widening_instruction || accumulate_instruction || mask_instruction) begin
-                if (alu_phase == PH_FIRST && !hold)
+            else if (widening_instruction_i || accumulate_instruction_i || mask_instruction_i) begin
+                if (alu_phase == PH_FIRST && !any_lane_hold)
                     alu_phase <= PH_EXTRA;
                 else
                     alu_phase <= PH_FIRST;
@@ -144,27 +140,28 @@ module vectorALU
         end
     end
 
-    assign hold_product      = widening_accumulate    && alu_phase == PH_FIRST && !hold;
-    assign hold_accumulation = accumulate_instruction && alu_phase == PH_FIRST && !hold;
-    assign hold_mask         = mask_instruction       && alu_phase == PH_FIRST && !hold;
+    assign hold_product      = widening_accumulate_i    && alu_phase == PH_FIRST && !any_lane_hold;
+    assign hold_accumulation = accumulate_instruction_i && alu_phase == PH_FIRST && !any_lane_hold;
+    assign hold_mask         = mask_instruction_i       && alu_phase == PH_FIRST && !any_lane_hold;
 
     always_comb begin
-        if (widening_accumulate)
-            hold_widening_o = (alu_phase == PH_WM_LO) && !hold;
+        if (widening_accumulate_i)
+            hold_widening_o = (alu_phase == PH_WM_LO) && !any_lane_hold;
         else
-            hold_widening_o = widening_instruction && (alu_phase == PH_FIRST) && !hold;
+            hold_widening_o = widening_instruction_i && (alu_phase == PH_FIRST) && !any_lane_hold;
     end
 
 //////////////////////////////////////////////////////////////////////////////
 // Reductions
 //////////////////////////////////////////////////////////////////////////////
 
-    logic [31:0] second_operand_reductions;
+    /* vs1[0] in the first step, then the result so far */
+    logic [31:0] reduction_scalar;
     logic [31:0] result_reductions;
 
-    assign second_operand_reductions = (alu_step > 0)
-                                     ?  result_reductions
-                                     :  second_operand[31:0];
+    assign reduction_scalar = (alu_step_i > 0)
+                            ?  result_reductions
+                            :  second_operand_i[31:0];
 
     vectorReductions #(
             .VLEN                  (VLEN),
@@ -175,19 +172,19 @@ module vectorALU
     )   u_vector_reductions (
             .clk                  (clk),
             .reset_n              (reset_n),
-            .stall_i              (stall),
-            .enable_i             (reduction_instruction),
+            .stall_i              (stall_i),
+            .enable_i             (reduction_instruction_i),
             .vctrl_i              (vctrl_i),
-            .widening_reduction_i (widening_reduction),
-            .first_operand_i      (first_operand),
-            .second_operand_i     (second_operand_reductions),
-            .vsew_i               (vsew),
-            .alu_step_i           (alu_step),
-            .vl_i                 (vl),
-            .vm_i                 (vm),
-            .mask_sew8_i          (mask_sew8),
-            .mask_sew16_i         (mask_sew16),
-            .mask_sew32_i         (mask_sew32),
+            .widening_reduction_i (widening_reduction_i),
+            .first_operand_i      (first_operand_i),
+            .second_operand_i     (reduction_scalar),
+            .vsew_i               (vsew_i),
+            .alu_step_i           (alu_step_i),
+            .vl_i                 (vl_i),
+            .vm_i                 (vm_i),
+            .mask_sew8_i          (mask_sew8_i),
+            .mask_sew16_i         (mask_sew16_i),
+            .mask_sew32_i         (mask_sew32_i),
             .hold_o               (hold_reductions),
             .result_o             (result_reductions)
         );
@@ -208,14 +205,14 @@ module vectorALU
             .slide1_i          (vctrl_i.slide1),
             .shift_i           (slide_shift_i),
             .offset_regs_i     (slide_offset_regs_i),
-            .dest_reg_i        (alu_step),
-            .lower_i           (first_operand),
-            .upper_i           (second_operand),
-            .scalar_i          (scalar_operand),
-            .vsew_i            (vsew),
-            .vlmul_i           (vlmul),
-            .vl_i              (vl),
-            .vl_next_i         (vl_next),
+            .dest_reg_i        (alu_step_i),
+            .lower_i           (first_operand_i),
+            .upper_i           (second_operand_i),
+            .scalar_i          (scalar_operand_i),
+            .vsew_i            (vsew_i),
+            .vlmul_i           (vlmul_i),
+            .vl_i              (vl_i),
+            .vl_next_i         (vl_next_i),
             .result_o          (result_slide)
         );
     end
@@ -238,13 +235,13 @@ module vectorALU
         ) u_vector_mask (
             .clk                (clk),
             .reset_n            (reset_n),
-            .stall_i            (stall),
+            .stall_i            (stall_i),
             .mask_op_i          (vctrl_i.mask_op),
             .unit_idle_i        (unit_idle_i),
-            .part_index_i       (alu_step[2:0]),
-            .vsew_i             (vsew),
-            .source_i           (first_operand),
-            .active_i           (mask_active),
+            .part_index_i       (alu_step_i[2:0]),
+            .vsew_i             (vsew_i),
+            .source_i           (first_operand_i),
+            .active_i           (mask_active_i),
             .result_o           (result_mask_bits),
             .result_scalar_o    (result_scalar_o)
         );
@@ -255,103 +252,97 @@ module vectorALU
     end
 
 //////////////////////////////////////////////////////////////////////////////
-// Multiplication_common
+// Multiplication
 //////////////////////////////////////////////////////////////////////////////
 
+    logic [3:0] group_regs;
     logic       ended_acc;
     logic       mult_enable;
 
-    assign ended_acc = vctrl_i.accumulate
-                        &&  (
-                                (vlmul == LMUL_1_2  && read_step > 1)
-                            ||  (vlmul == LMUL_1    && read_step > 1)
-                            ||  (vlmul == LMUL_2    && read_step > 2)
-                            ||  (vlmul == LMUL_4    && read_step > 4)
-                            ||  (vlmul == LMUL_8    && read_step > 8)
-                            );
+    always_comb begin
+        unique case (vlmul_i)
+            LMUL_2:  group_regs = 4'd2;
+            LMUL_4:  group_regs = 4'd4;
+            LMUL_8:  group_regs = 4'd8;
+            default: group_regs = 4'd1;
+        endcase
+    end
 
-    assign mult_enable = multiply_instruction && !ended_acc && (alu_phase == PH_FIRST);
+    assign ended_acc   = vctrl_i.accumulate && read_step_i > group_regs;
+    assign mult_enable = multiply_instruction_i && !ended_acc && (alu_phase == PH_FIRST);
 
 //////////////////////////////////////////////////////////////////////////////
-// Division Common
+// Division
 //////////////////////////////////////////////////////////////////////////////
 
     logic div_enable;
 
-    if (VDivEnable) begin : v_div_common_gen_on
-        assign div_enable = (vctrl_i.div && !unit_idle_i);
-    end
-    else begin : v_div_common_gen_off
-        assign div_enable = 1'b0;
-    end
+    assign div_enable = VDivEnable && vctrl_i.div && !unit_idle_i;
 
 //////////////////////////////////////////////////////////////////////////////
 // Lanes
 //////////////////////////////////////////////////////////////////////////////
 
-    logic enable_lane;
+    logic                         enable_lane;
     logic [LANES-1:0][LLEN/8-1:0] result_lanes_mask;
-    logic [(2*VLEN)-1:0]    result_lanes_mult;
-    logic [   VLEN -1:0]    result_lanes;
-    logic [   VLEN -1:0]    result_mult_low;
+    logic [(2*VLEN)-1:0]          result_lanes_mult;
+    logic [VLEN-1:0]              result_lanes;
+    logic [VLEN-1:0]              result_mult_low;
 
-    /* Lane inputs of the widening multiply-add: a widening multiply in */
-    /* PH_FIRST, then an add at 2*SEW of a product half and the old vd  */
+    /* Lane inputs of the widening multiply-add: a widening multiply in PH_FIRST, then an add at 2*SEW of a
+     * product half and the old vd */
     logic [VLEN-1:0] lane_first_operand, lane_second_operand;
     vector_ctrl_t    lane_vctrl;
     vew_e            lane_vsew, vsew_wide;
     logic            lane_hold_widening;
 
-    /* The lanes stop in the extra cycle of a compare (PH_EXTRA): with         */
-    /* LLEN > 32 a lane that kept running would restart its element counter, */
-    /* raise hold_llen again and re-arm hold_mask, so the compare never ends. */
-    /* Loads and stores do not use the lanes: with LLEN > 32 a running lane */
-    /* raises hold_llen and breaks the LSU sequencing. Neither do the mask  */
-    /* bit instructions, computed in vectorMask.                            */
-    /* The widening multiply-add keeps the lanes running in PH_WM_HI, which */
-    /* follows its hold_widening_o                                          */
-    assign enable_lane = !unit_idle_i && vctrl_i.starts_exec && !vctrl_i.load && !vctrl_i.store && (alu_phase != PH_EXTRA) && !reduction_instruction && !vctrl_i.slide1 && !vctrl_i.slide_rs1_offset && !mask_bits_instruction;
+    /* The lanes are off in the extra cycle of a compare (PH_EXTRA), which with LLEN > 32 would never end, in
+     * loads and stores, whose sequencing a running lane breaks, and in the mask bit instructions (vectorMask).
+     * The widening multiply-add keeps them running in PH_WM_HI, which follows its hold_widening_o */
+    assign enable_lane = !unit_idle_i
+                      && vctrl_i.starts_exec
+                      && !vctrl_i.load
+                      && !vctrl_i.store
+                      && (alu_phase != PH_EXTRA)
+                      && !reduction_instruction_i
+                      && !vctrl_i.slide1
+                      && !vctrl_i.slide_rs1_offset
+                      && !mask_bits_instruction;
 
     always_comb begin
-        if (vsew == EW8)
+        if (vsew_i == EW8)
             vsew_wide = EW16;
         else
             vsew_wide = EW32;
     end
 
-    /* The widening multiply-add runs a widening multiply in PH_FIRST and an */
-    /* add in PH_WM_LO and PH_WM_HI: its own lane fields are those of the    */
-    /* add, and PH_FIRST sets lane_wmul                                      */
+    /* The widening multiply-add runs a widening multiply in PH_FIRST and an add in PH_WM_LO and PH_WM_HI: its
+     * own lane fields are those of the add, and PH_FIRST sets lane_wmul */
     always_comb begin
         lane_vctrl           = vctrl_i;
-        lane_vctrl.lane_wmul = vctrl_i.lane_wmul || (widening_accumulate && alu_phase == PH_FIRST);
+        lane_vctrl.lane_wmul = vctrl_i.lane_wmul || (widening_accumulate_i && alu_phase == PH_FIRST);
     end
 
     always_comb begin
-        if (!widening_accumulate) begin
-            lane_vsew           = vsew;
-            lane_first_operand  = first_operand;
-            lane_second_operand = second_operand;
-        end
-        else if (alu_phase == PH_FIRST) begin
-            lane_vsew           = vsew;
-            lane_first_operand  = first_operand;
-            lane_second_operand = second_operand;
+        if (!widening_accumulate_i || alu_phase == PH_FIRST) begin
+            lane_vsew           = vsew_i;
+            lane_first_operand  = first_operand_i;
+            lane_second_operand = second_operand_i;
         end
         else if (alu_phase == PH_WM_LO) begin
             lane_vsew           = vsew_wide;
             lane_first_operand  = result_lanes_mult[VLEN-1:0];
-            lane_second_operand = third_operand;
+            lane_second_operand = third_operand_i;
         end
         else begin
             lane_vsew           = vsew_wide;
             lane_first_operand  = result_lanes_mult[(2*VLEN)-1:VLEN];
-            lane_second_operand = third_operand;
+            lane_second_operand = third_operand_i;
         end
     end
 
     /* The second destination register of a widening multiply, and the adds of the widening multiply-add */
-    assign lane_hold_widening = widening_instruction && (alu_phase != PH_FIRST);
+    assign lane_hold_widening = widening_instruction_i && (alu_phase != PH_FIRST);
 
     generate
         for (genvar i_lane = 0; i_lane < LANES; i_lane++) begin : LANE_LOOP
@@ -367,14 +358,14 @@ module vectorALU
                 .reset_n           (reset_n),
                 .first_operand_i   (lane_first_operand [(LLEN*i_lane)+:LLEN]),
                 .second_operand_i  (lane_second_operand[(LLEN*i_lane)+:LLEN]),
-                .third_operand_i   (third_operand [(LLEN*i_lane)+:LLEN]),
-                .mask_sew8_i       (mask_sew8 [alu_step][((LLEN/ 8)*i_lane)+:LLEN/8]),
-                .mask_sew16_i      (mask_sew16[alu_step][((LLEN/16)*i_lane)+:LLEN/16]),
-                .mask_sew32_i      (mask_sew32[alu_step][((LLEN/32)*i_lane)+:LLEN/32]),
+                .third_operand_i   (third_operand_i    [(LLEN*i_lane)+:LLEN]),
+                .mask_sew8_i       (mask_sew8_i [alu_step_i][((LLEN/ 8)*i_lane)+:LLEN/8]),
+                .mask_sew16_i      (mask_sew16_i[alu_step_i][((LLEN/16)*i_lane)+:LLEN/16]),
+                .mask_sew32_i      (mask_sew32_i[alu_step_i][((LLEN/32)*i_lane)+:LLEN/32]),
                 .enable_i          (enable_lane),
                 .vctrl_i           (lane_vctrl),
                 .vsew_i            (lane_vsew),
-                .vm_i              (vm),
+                .vm_i              (vm_i),
                 .vxrm_i            (vxrm_i),
                 .mult_enable_i     (mult_enable),
                 .hold_widening_i   (lane_hold_widening),
@@ -388,22 +379,24 @@ module vectorALU
         end
     endgenerate
 
+    assign any_lane_hold = |hold_lanes;
+
     always_comb begin
         result_mult_low = '0;
         for (int i = 0; i < VLEN/32; i++) begin
-            result_mult_low[(32*i)+:32] = result_lanes_mult[(64*i)+:64];
+            result_mult_low[(32*i)+:32] = result_lanes_mult[(64*i)+:32];
         end
     end
 
 //////////////////////////////////////////////////////////////////////////////
-// Mask Instructions
+// Mask results
 //////////////////////////////////////////////////////////////////////////////
 
     logic [VLENB-1:0] result_mask;
 
     always_comb begin
         result_mask = '0;
-        unique case (vsew)
+        unique case (vsew_i)
             EW8:
                 for (int i = 0; i < LANES; i++)
                     result_mask[(LLEN/8)*i+:LLEN/8] = result_lanes_mask[i];
@@ -423,70 +416,62 @@ module vectorALU
             result_mask_o <= '0;
         end
         else begin
-            unique case (vsew)
+            unique case (vsew_i)
                 EW8:
                     for (int i = 0; i < 8; i++)
-                        if (i == alu_step)
+                        if (i == 32'(alu_step_i))
                             result_mask_o[(VLENB*i)+:VLENB] <= result_mask[VLENB-1:0];
 
                 EW16:
                     for (int i = 0; i < 8; i++)
-                        if (i == alu_step)
+                        if (i == 32'(alu_step_i))
                             result_mask_o[((VLENB/2)*i)+:VLENB/2] <= result_mask[(VLENB/2)-1:0];
 
                 default:
                     for (int i = 0; i < 8; i++)
-                        if (i == alu_step)
+                        if (i == 32'(alu_step_i))
                             result_mask_o[((VLENB/4)*i)+:VLENB/4] <= result_mask[(VLENB/4)-1:0];
             endcase
         end
     end
 
 //////////////////////////////////////////////////////////////////////////////
-// Hold generation
-//////////////////////////////////////////////////////////////////////////////
-
-    assign hold = |hold_lanes;
-
-    assign hold_o = hold | hold_widening_o | hold_product | hold_accumulation | hold_reductions | hold_mask;
-
-//////////////////////////////////////////////////////////////////////////////
-// Result Demux
+// Result
 //////////////////////////////////////////////////////////////////////////////
 
     logic [VLEN-1:0] first_operand_r;
     logic [VLEN-1:0] second_operand_r;
     valu_res_e       alu_res_r;
-    logic            hold_widening_2r;
+    logic            wmul_upper_r;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
-            first_operand_r    <= '0;
-            second_operand_r   <= '0;
-            alu_res_r          <= ALU_RES_LANES;
-            hold_widening_2r   <= '0;
+            first_operand_r  <= '0;
+            second_operand_r <= '0;
+            alu_res_r        <= ALU_RES_LANES;
+            wmul_upper_r     <= 1'b0;
         end
         else begin
-            first_operand_r    <= first_operand;
-            second_operand_r   <= second_operand;
-            alu_res_r          <= vctrl_i.alu_res;
-            hold_widening_2r   <= (alu_phase == PH_EXTRA);
+            first_operand_r  <= first_operand_i;
+            second_operand_r <= second_operand_i;
+            alu_res_r        <= vctrl_i.alu_res;
+            wmul_upper_r     <= (alu_phase == PH_EXTRA);
         end
     end
 
     always_comb begin
         unique case (alu_res_r)
-            ALU_RES_RED:       result_o = {'0, result_reductions};
+            ALU_RES_RED:       result_o = VLEN'(result_reductions);
             ALU_RES_SECOND:    result_o = second_operand_r;
             ALU_RES_FIRST:     result_o = first_operand_r;
             ALU_RES_MULT_LOW:  result_o = result_mult_low;
-            ALU_RES_WMUL:      result_o = (hold_widening_2r == 1'b1) ? result_lanes_mult[(2*VLEN)-1:VLEN] : result_lanes_mult[VLEN-1:0];
+            ALU_RES_WMUL:      result_o = wmul_upper_r ? result_lanes_mult[(2*VLEN)-1:VLEN] : result_lanes_mult[VLEN-1:0];
             ALU_RES_SLIDE:     result_o = result_slide;
             ALU_RES_MASK_BITS: result_o = result_mask_bits;
             default:           result_o = result_lanes;
         endcase
     end
 
+    assign hold_o = any_lane_hold | hold_widening_o | hold_product | hold_accumulation | hold_reductions | hold_mask;
+
 endmodule
-/* verilator lint_on WIDTHEXPAND */
-/* verilator lint_on WIDTHTRUNC  */
