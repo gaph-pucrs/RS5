@@ -18,7 +18,6 @@ module vectorLane
     parameter bit VMinMaxEnable = 1'b1,
     parameter bit VMergeEnable  = 1'b1,
     parameter bit VCarryEnable  = 1'b1,
-    parameter bit VDivEnable    = 1'b1,
     parameter bit VFixedPointEnable = 1'b1
 ) (
     input  logic              clk,
@@ -47,9 +46,12 @@ module vectorLane
 
     input  logic               mult_enable_i,
     input  logic               hold_widening_i,
-    /* verilator lint_off UNUSEDSIGNAL */
-    input  logic               div_enable_i,    /* unused with VDivEnable = 0 */
-    /* verilator lint_on UNUSEDSIGNAL */
+
+    /* The divider is shared by two lanes (vectorALU): the lane gives it the slice of the cycle */
+    output logic [31:0]        div_first_operand_o,
+    output logic [31:0]        div_second_operand_o,
+    input  logic [31:0]        div_result_i,
+    input  logic               hold_div_i,
 
     output logic               hold_o,
     output logic [LLEN/8-1:0]  result_mask_o,
@@ -60,7 +62,6 @@ module vectorLane
 );
 
     logic hold_mult;
-    logic hold_div;
 
 //////////////////////////////////////////////////////////////////////////////
 // Cycle control
@@ -88,7 +89,7 @@ module vectorLane
             else if (!enable_i) begin
                 cycle <= '0;
             end
-            else if (!hold_mult && !hold_div) begin
+            else if (!hold_mult && !hold_div_i) begin
                 cycle <= cycle + 1;
             end
         end
@@ -119,7 +120,7 @@ module vectorLane
         mask_sew32     = mask_sew32_i[cycle];
     end
 
-    assign hold_o = hold_mult | hold_div | hold_llen;
+    assign hold_o = hold_mult | hold_div_i | hold_llen;
 
 //////////////////////////////////////////////////////////////////////////////
 // Logical
@@ -364,28 +365,8 @@ module vectorLane
 // Division
 //////////////////////////////////////////////////////////////////////////////
 
-    logic [31:0] result_div;
-    logic [31:0] result_rem;
-
-    if (VDivEnable) begin : v_div_gen_on
-        vectorDiv u_vector_div (
-            .clk             (clk),
-            .reset_n         (reset_n),
-            .first_operand_i (first_operand),
-            .second_operand_i(second_operand),
-            .vsew_i          (vsew_i),
-            .enable_i        (div_enable_i),
-            .signed_i        (vctrl_i.div_signed),
-            .hold_o          (hold_div),
-            .div_result_o    (result_div),
-            .rem_result_o    (result_rem)
-        );
-    end
-    else begin : v_div_gen_off
-        assign result_div = '0;
-        assign result_rem = '0;
-        assign hold_div   = 1'b0;
-    end
+    assign div_first_operand_o  = first_operand;
+    assign div_second_operand_o = second_operand;
 
 //////////////////////////////////////////////////////////////////////////////
 // Adder
@@ -632,8 +613,8 @@ module vectorLane
             LANE_RES_MAX:   result_selected = result_max;
             LANE_RES_MAXU:  result_selected = result_maxu;
             LANE_RES_MERGE: result_selected = result_merge;
-            LANE_RES_DIV:   result_selected = result_div;
-            LANE_RES_REM:   result_selected = result_rem;
+            LANE_RES_DIV,
+            LANE_RES_REM:   result_selected = div_result_i;
             default:        result_selected = result_add;
         endcase
     end

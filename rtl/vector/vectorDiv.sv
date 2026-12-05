@@ -9,41 +9,62 @@
  * PUCRS - Pontifical Catholic University of Rio Grande do Sul <https://pucrs.br/>
  *
  * \brief
- * Partitioned divider of a 32 bit lane slice.
+ * Partitioned divider of the 32 bit slices of one or two lanes.
  *
  * \detailed
- * Divides the four bytes, the two halfwords or the word of the slice at
+ * Divides the four bytes, the two halfwords or the word of a slice at
  * once, as SEW selects, with the radix 2 restoring algorithm of div.sv:
- * SEW iterations, SEW + 3 cycles in all. Adders and negators are shared by
+ * SEW iterations, SEW + 3 cycles per slice. With two lanes it divides the
+ * slice of each lane in turn and keeps the result of the first one. Adders and negators are shared by
  * all widths: each one is a single carry chain with a separator bit between
  * bytes, which either stops the carry at an element boundary (and injects
  * the carry-in of the next element) or lets it through inside an element.
  * Division by zero, by one and the signed overflow are resolved per
  * element at the output, as in div.sv, but the latency stays the same for
  * them. The handshake is the one of div.sv: hold_o is high from the cycle
- * enable_i rises until the cycle the result is ready.
+ * enable_i rises until the cycle the results of all lanes are ready.
  */
 
 `include "../RS5_pkg.sv"
 
 module vectorDiv
     import RS5_pkg::*;
-(
-    input  logic        clk,
-    input  logic        reset_n,
+#(
+    /* Lanes served, 1 or 2: one pass per lane */
+    parameter int LANES = 2
+) (
+    input  logic                clk,
+    input  logic                reset_n,
 
-    input  logic [31:0] first_operand_i,
-    input  logic [31:0] second_operand_i,
-    input  vew_e        vsew_i,
+    /* The 32 bit slice of each lane */
+    input  logic [32*LANES-1:0] first_operand_i,
+    input  logic [32*LANES-1:0] second_operand_i,
+    input  vew_e                vsew_i,
 
-    input  logic        enable_i,
-    input  logic        signed_i,
+    input  logic                enable_i,
+    input  logic                signed_i,
+    /* The remainder instead of the quotient */
+    input  logic                remainder_i,
 
-    output logic        hold_o,
+    output logic                hold_o,
 
-    output logic [31:0] div_result_o,
-    output logic [31:0] rem_result_o
+    output logic [32*LANES-1:0] result_o
 );
+
+//////////////////////////////////////////////////////////////////////////////
+// Lane of the pass
+//////////////////////////////////////////////////////////////////////////////
+
+    localparam int LANE_BITS = (LANES > 1) ? $clog2(LANES) : 1;
+
+    logic [LANE_BITS-1:0] lane;
+    logic                 last_lane;
+    logic [31:0]          first_operand;
+    logic [31:0]          second_operand;
+
+    assign last_lane      = (32'(lane) == LANES-1);
+    assign first_operand  = first_operand_i [(32*lane)+:32];
+    assign second_operand = second_operand_i[(32*lane)+:32];
 
 //////////////////////////////////////////////////////////////////////////////
 // Element layout
@@ -120,12 +141,12 @@ module vectorDiv
 
     always_comb begin
         for (int k = 0; k < 3; k++)
-            a_zero_byte[k] = (first_operand_i [(8*k)+:8] == 8'h00);
+            a_zero_byte[k] = (first_operand [(8*k)+:8] == 8'h00);
         for (int k = 0; k < 4; k++) begin
-            b_zero_byte[k] = (second_operand_i[(8*k)+:8] == 8'h00);
-            b_one_byte [k] = (second_operand_i[(8*k)+:8] == 8'h01);
-            b_ones_byte[k] = (second_operand_i[(8*k)+:8] == 8'hFF);
-            a_min_byte [k] = (first_operand_i [(8*k)+:8] == 8'h80);
+            b_zero_byte[k] = (second_operand[(8*k)+:8] == 8'h00);
+            b_one_byte [k] = (second_operand[(8*k)+:8] == 8'h01);
+            b_ones_byte[k] = (second_operand[(8*k)+:8] == 8'hFF);
+            a_min_byte [k] = (first_operand [(8*k)+:8] == 8'h80);
         end
     end
 
@@ -146,12 +167,12 @@ module vectorDiv
         endcase
     end
 
-    assign sign_a         = element_top({first_operand_i [31], first_operand_i [23],
-                                         first_operand_i [15], first_operand_i [7]}, vsew_i)
+    assign sign_a         = element_top({first_operand [31], first_operand [23],
+                                         first_operand [15], first_operand [7]}, vsew_i)
                           & {4{signed_i}};
 
-    assign sign_b         = element_top({second_operand_i[31], second_operand_i[23],
-                                         second_operand_i[15], second_operand_i[7]}, vsew_i)
+    assign sign_b         = element_top({second_operand[31], second_operand[23],
+                                         second_operand[15], second_operand[7]}, vsew_i)
                           & {4{signed_i}};
 
     assign divide_by_zero = element_all(b_zero_byte, vsew_i);
@@ -282,13 +303,14 @@ module vectorDiv
         end
         else begin
             unique case (state)
+                /* Loads the slice of the first lane on start, and of the next lane while busy */
                 D_IDLE: begin
                     valid_result <= 1'b0;
-                    if (start) begin
+                    if (start || busy) begin
                         state   <= D_INIT;
                         busy    <= 1'b1;
-                        quo     <= negate(first_operand_i,  sign_a, boundary);
-                        b_unsig <= negate(second_operand_i, sign_b, boundary);
+                        quo     <= negate(first_operand,  sign_a, boundary);
+                        b_unsig <= negate(second_operand, sign_b, boundary);
                     end
                 end
 
@@ -308,9 +330,11 @@ module vectorDiv
                 end
 
                 D_SIGN: begin
-                    state        <= D_IDLE;
-                    busy         <= 1'b0;
-                    valid_result <= 1'b1;
+                    state <= D_IDLE;
+                    if (last_lane) begin
+                        busy         <= 1'b0;
+                        valid_result <= 1'b1;
+                    end
                 end
             endcase
         end
@@ -326,6 +350,9 @@ module vectorDiv
     logic [31:0] rem_signed_result;
     logic [3:0]  quo_zero_byte;
     logic [3:0]  quo_zero;
+    logic [31:0] div_result;
+    logic [31:0] rem_result;
+    logic [31:0] result;
 
     always_comb begin
         rem_unsig = '0;
@@ -349,22 +376,54 @@ module vectorDiv
     always_comb begin
         for (int k = 0; k < 4; k++) begin
             if (divide_by_zero[k]) begin
-                div_result_o[(8*k)+:8] = 8'hFF;
-                rem_result_o[(8*k)+:8] = first_operand_i[(8*k)+:8];
+                div_result[(8*k)+:8] = 8'hFF;
+                rem_result[(8*k)+:8] = first_operand[(8*k)+:8];
             end
             else if (divide_by_one[k] || overflow[k]) begin
-                div_result_o[(8*k)+:8] = first_operand_i[(8*k)+:8];
-                rem_result_o[(8*k)+:8] = 8'h00;
+                div_result[(8*k)+:8] = first_operand[(8*k)+:8];
+                rem_result[(8*k)+:8] = 8'h00;
             end
             else if (quo_zero[k]) begin
-                div_result_o[(8*k)+:8] = 8'h00;
-                rem_result_o[(8*k)+:8] = first_operand_i[(8*k)+:8];
+                div_result[(8*k)+:8] = 8'h00;
+                rem_result[(8*k)+:8] = first_operand[(8*k)+:8];
             end
             else begin
-                div_result_o[(8*k)+:8] = div_signed_result[(8*k)+:8];
-                rem_result_o[(8*k)+:8] = rem_signed_result[(8*k)+:8];
+                div_result[(8*k)+:8] = div_signed_result[(8*k)+:8];
+                rem_result[(8*k)+:8] = rem_signed_result[(8*k)+:8];
             end
         end
+    end
+
+    assign result = remainder_i ? rem_result : div_result;
+
+//////////////////////////////////////////////////////////////////////////////
+// Results of the lanes
+//////////////////////////////////////////////////////////////////////////////
+
+    if (LANES > 1) begin : v_lanes_gen_on
+        /* The result of the first lane, kept while the second one is divided */
+        logic [31:0] first_result_r;
+
+        always_ff @(posedge clk or negedge reset_n) begin
+            if (!reset_n) begin
+                lane           <= '0;
+                first_result_r <= '0;
+            end
+            /* After the cycle the results are read in, before the next start loads the first lane */
+            else if (valid_result) begin
+                lane           <= '0;
+            end
+            else if (enable_i && state == D_SIGN && !last_lane) begin
+                lane           <= lane + 1'b1;
+                first_result_r <= result;
+            end
+        end
+
+        assign result_o = {result, first_result_r};
+    end
+    else begin : v_lanes_gen_off
+        assign lane     = '0;
+        assign result_o = result;
     end
 
 endmodule

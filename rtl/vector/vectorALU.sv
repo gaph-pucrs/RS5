@@ -265,9 +265,52 @@ module vectorALU
 // Division
 //////////////////////////////////////////////////////////////////////////////
 
-    logic div_enable;
+    /* One divider for each two lanes, which divides the slice of one lane after the other */
+    localparam int LANES_PER_DIVIDER = (LANES > 1) ? 2 : 1;
+    localparam int DIVIDERS          = LANES/LANES_PER_DIVIDER;
 
-    assign div_enable = VDivEnable && vctrl_i.div && !unit_idle_i;
+    /* The 32 bit slices of the cycle of the lanes, unused with VDivEnable = 0 */
+    /* verilator lint_off UNUSEDSIGNAL */
+    logic [32*LANES-1:0] div_first_operand;
+    logic [32*LANES-1:0] div_second_operand;
+    /* verilator lint_on  UNUSEDSIGNAL */
+    logic [32*LANES-1:0] div_result;
+    logic [LANES-1:0]    hold_div;
+
+    if (VDivEnable) begin : v_div_gen_on
+        logic div_enable;
+        logic div_remainder;
+
+        assign div_enable    = vctrl_i.div && !unit_idle_i;
+        assign div_remainder = (vctrl_i.lane_res == LANE_RES_REM);
+
+        for (genvar i_div = 0; i_div < DIVIDERS; i_div++) begin : DIVIDER_LOOP
+            localparam int FIRST_BIT = 32*LANES_PER_DIVIDER*i_div;
+
+            logic hold_divider;
+
+            vectorDiv #(
+                .LANES           (LANES_PER_DIVIDER)
+            ) u_vectorDiv (
+                .clk             (clk),
+                .reset_n         (reset_n),
+                .first_operand_i (div_first_operand [FIRST_BIT+:32*LANES_PER_DIVIDER]),
+                .second_operand_i(div_second_operand[FIRST_BIT+:32*LANES_PER_DIVIDER]),
+                .vsew_i          (vsew_i),
+                .enable_i        (div_enable),
+                .signed_i        (vctrl_i.div_signed),
+                .remainder_i     (div_remainder),
+                .hold_o          (hold_divider),
+                .result_o        (div_result[FIRST_BIT+:32*LANES_PER_DIVIDER])
+            );
+
+            assign hold_div[(LANES_PER_DIVIDER*i_div)+:LANES_PER_DIVIDER] = {LANES_PER_DIVIDER{hold_divider}};
+        end
+    end
+    else begin : v_div_gen_off
+        assign div_result = '0;
+        assign hold_div   = '0;
+    end
 
 //////////////////////////////////////////////////////////////////////////////
 // Lanes
@@ -341,30 +384,32 @@ module vectorALU
                 .VMinMaxEnable (VMinMaxEnable),
                 .VMergeEnable  (VMergeEnable),
                 .VCarryEnable  (VCarryEnable),
-                .VDivEnable    (VDivEnable),
                 .VFixedPointEnable (VFixedPointEnable)
             )   u_vectorLane (
-                .clk               (clk),
-                .reset_n           (reset_n),
-                .first_operand_i   (lane_first_operand [(LLEN*i_lane)+:LLEN]),
-                .second_operand_i  (lane_second_operand[(LLEN*i_lane)+:LLEN]),
-                .third_operand_i   (third_operand_i    [(LLEN*i_lane)+:LLEN]),
-                .mask_sew8_i       (mask_sew8_i [alu_step_i][((LLEN/ 8)*i_lane)+:LLEN/8]),
-                .mask_sew16_i      (mask_sew16_i[alu_step_i][((LLEN/16)*i_lane)+:LLEN/16]),
-                .mask_sew32_i      (mask_sew32_i[alu_step_i][((LLEN/32)*i_lane)+:LLEN/32]),
-                .enable_i          (enable_lane),
-                .vctrl_i           (lane_vctrl),
-                .vsew_i            (lane_vsew),
-                .vm_i              (vm_i),
-                .vxrm_i            (vxrm_i),
-                .mult_enable_i     (mult_enable),
-                .hold_widening_i   (lane_hold_widening),
-                .div_enable_i      (div_enable),
-                .hold_o            (hold_lanes[i_lane]),
-                .result_mask_o     (result_lanes_mask[i_lane]),
-                .result_mult_o     (result_lanes_mult[(2*LLEN*i_lane)+:2*LLEN]),
-                .result_o          (result_lanes[(LLEN*i_lane)+:LLEN]),
-                .sat_o             (result_sat_o[((LLEN/8)*i_lane)+:LLEN/8])
+                .clk                  (clk),
+                .reset_n              (reset_n),
+                .first_operand_i      (lane_first_operand [(LLEN*i_lane)+:LLEN]),
+                .second_operand_i     (lane_second_operand[(LLEN*i_lane)+:LLEN]),
+                .third_operand_i      (third_operand_i    [(LLEN*i_lane)+:LLEN]),
+                .mask_sew8_i          (mask_sew8_i [alu_step_i][((LLEN/ 8)*i_lane)+:LLEN/8]),
+                .mask_sew16_i         (mask_sew16_i[alu_step_i][((LLEN/16)*i_lane)+:LLEN/16]),
+                .mask_sew32_i         (mask_sew32_i[alu_step_i][((LLEN/32)*i_lane)+:LLEN/32]),
+                .enable_i             (enable_lane),
+                .vctrl_i              (lane_vctrl),
+                .vsew_i               (lane_vsew),
+                .vm_i                 (vm_i),
+                .vxrm_i               (vxrm_i),
+                .mult_enable_i        (mult_enable),
+                .hold_widening_i      (lane_hold_widening),
+                .div_first_operand_o  (div_first_operand [(32*i_lane)+:32]),
+                .div_second_operand_o (div_second_operand[(32*i_lane)+:32]),
+                .div_result_i         (div_result[(32*i_lane)+:32]),
+                .hold_div_i           (hold_div[i_lane]),
+                .hold_o               (hold_lanes[i_lane]),
+                .result_mask_o        (result_lanes_mask[i_lane]),
+                .result_mult_o        (result_lanes_mult[(2*LLEN*i_lane)+:2*LLEN]),
+                .result_o             (result_lanes[(LLEN*i_lane)+:LLEN]),
+                .sat_o                (result_sat_o[((LLEN/8)*i_lane)+:LLEN/8])
             );
         end
     endgenerate
