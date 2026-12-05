@@ -176,6 +176,7 @@ module vectorUnit
 
     vew_e                   vsew;
     vlmul_e                 vlmul;
+    logic signed [3:0]      lmul_minus_sew;
     logic [$clog2(VLEN):0]  vl, vl_next;
     logic [VLEN-1:0]        vl_bits;
 
@@ -197,6 +198,7 @@ module vectorUnit
         .vill_o                 (vill_o),
         .vsew_o                 (vsew),
         .vlmul_o                (vlmul),
+        .lmul_minus_sew_o       (lmul_minus_sew),
         .vl_o                   (vl),
         .vl_next_o              (vl_next),
         .vl_bits_o              (vl_bits),
@@ -244,7 +246,7 @@ module vectorUnit
 
     assign mem_indexed           = VIndexedMemEnable && (vctrl_i.mem_mode == INDEXED);
     assign mem_data_eew_is_width = (vctrl_i.load || vctrl_i.store) && !mem_indexed;
-    assign mem_emul_log2         = $signed({vlmul[2], vlmul}) + $signed({1'b0, vctrl_i.mem_eew}) - $signed({1'b0, vsew});
+    assign mem_emul_log2         = lmul_minus_sew + $signed({1'b0, vctrl_i.mem_eew});
     assign mem_emul_legal        = (mem_emul_log2 >= -4'sd3) && (mem_emul_log2 <= 4'sd3);
     assign mem_emul              = vlmul_e'(mem_emul_log2[2:0]);
 

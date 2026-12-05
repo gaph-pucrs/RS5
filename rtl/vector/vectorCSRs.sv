@@ -36,6 +36,8 @@ module vectorCSRs
 
     output  vew_e                   vsew_o,
     output  vlmul_e                 vlmul_o,
+    /* log2(LMUL) - SEW in the codes of vew_e, written with vtype: a load or store adds its EEW for log2(EMUL) */
+    output  logic signed [3:0]      lmul_minus_sew_o,
     output  logic [$clog2(VLEN):0]  vl_o,
     output  logic [$clog2(VLEN):0]  vl_next_o,
     /* Bit i set for the elements i below vl, written with vl */
@@ -56,6 +58,9 @@ module vectorCSRs
     logic   vma_next, vta_next;
     vew_e   vsew_next;
     vlmul_e vlmul_next;
+
+    /* log2(LMUL) - SEW of the new vtype */
+    logic signed [3:0] lmul_minus_sew_next;
     /* vsetvl takes vtype from rs2, where bit 31 (vill) and bits 30:8 are reserved. vsetvli has an 11-bit zimm
      * and vsetivli a 10-bit one (zimm bit 10 is then part of the opcode); bits 8 and up are reserved */
     logic   reserved_bits;
@@ -77,6 +82,8 @@ module vectorCSRs
             vlmul_next = vlmul_e'(zimm_i[2:0]);
         end
     end
+
+    assign lmul_minus_sew_next = $signed({vlmul_next[2], vlmul_next}) - $signed({1'b0, vsew_next});
 
     always_comb begin
         unique case (vector_operation_i)
@@ -144,27 +151,29 @@ module vectorCSRs
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
-            vill        <= 1'b1;
-            vma         <= 1'b0;
-            vta         <= 1'b0;
-            vsew_o      <= EW8;
-            vlmul_o     <= LMUL_1;
-            vl_o        <= '0;
-            vl_bits_o   <= '0;
+            vill             <= 1'b1;
+            vma              <= 1'b0;
+            vta              <= 1'b0;
+            vsew_o           <= EW8;
+            vlmul_o          <= LMUL_1;
+            lmul_minus_sew_o <= '0;
+            vl_o             <= '0;
+            vl_bits_o        <= '0;
         end
         else if (is_vector_op_i && vset_i) begin
-            vill        <= cfg_error;
-            vma         <= cfg_error ? 1'b0   : vma_next;
-            vta         <= cfg_error ? 1'b0   : vta_next;
-            vsew_o      <= cfg_error ? EW8    : vsew_next;
-            vlmul_o     <= cfg_error ? LMUL_1 : vlmul_next;
-            vl_o        <= vl_next_o;
+            vill             <= cfg_error;
+            vma              <= cfg_error ? 1'b0   : vma_next;
+            vta              <= cfg_error ? 1'b0   : vta_next;
+            vsew_o           <= cfg_error ? EW8    : vsew_next;
+            vlmul_o          <= cfg_error ? LMUL_1 : vlmul_next;
+            lmul_minus_sew_o <= cfg_error ? '0     : lmul_minus_sew_next;
+            vl_o             <= vl_next_o;
             /* VLEN + 1 bits so vl = VLEN fits; truncated */
-            vl_bits_o   <= VLEN'(~({(VLEN+1){1'b1}} << vl_next_o));
+            vl_bits_o        <= VLEN'(~({(VLEN+1){1'b1}} << vl_next_o));
         end
         else if (vl_trim_i) begin
-            vl_o        <= vl_trim_value_i;
-            vl_bits_o   <= VLEN'(~({(VLEN+1){1'b1}} << vl_trim_value_i));
+            vl_o             <= vl_trim_value_i;
+            vl_bits_o        <= VLEN'(~({(VLEN+1){1'b1}} << vl_trim_value_i));
         end
     end
 
