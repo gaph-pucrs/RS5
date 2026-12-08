@@ -4,7 +4,7 @@
 
 [![RISCOF Passing](https://img.shields.io/badge/RISCOF-Passing-blue)](riscof/README.md)
 [![FPGA: Nexys A7](https://img.shields.io/badge/FPGA-Nexys%20A7-brightgreen)](proto/RS5)
-[![FPGA: NetFPGA SUME](https://img.shields.io/badge/FPGA-NetFPGA%20SUME-brightgreen)](proto/RS5_SUME)
+[![FPGA: NetFPGA SUME](https://img.shields.io/badge/FPGA-NetFPGA%20SUME-brightgreen)](proto/NetFPGA_SUME)
 [![Silicon Proven](https://img.shields.io/badge/Silicon-Proven-blue)](https://www.linkedin.com/feed/update/urn:li:activity:7470952399667425280/)
 
 
@@ -206,31 +206,81 @@ A few checks are wrapped in `SKIP_ON_SAIL(...)` in the tests, where the model di
 
 ## FPGA Prototyping
 
-The [proto/](proto/) folder provides projects for prototyping targeting the **Nexys A7** and the **NetFPGA SUME** boards.
+RS5 supports FPGA prototyping on the following platforms:
 
-The FPGA environment contains peripherals and a BRAM.
-Peripherals include a UART, real-time clock, PLIC, and a mapped button interrupt.
+- Digilent Nexys A7
+- NetFPGA SUME
 
-<p align="center">
-    <img src="docs/assets/RS5_Environment.png" alt="FPGA Environment Diagram">
-</p>
+Each platform has its own Vivado project, top-level RTL and Makefile under
+`proto/`, while the FPGA automation is shared between platforms.
 
-### Prototyping steps
+### Quick start
 
-1. Compile the desired application (e.g., `make -C app/baremetal/benchmarks/coremark`).
-2. Generate the BRAM initialisation file (.coe):
-   ```bash
-   cd proto
-   ./init_mem.py ../app/baremetal/benchmarks/coremark
-   ```
-3. Open [proto/RS5/RS5.xpr](proto/RS5/RS5.xpr) (for Nexys A7) or [proto/RS5_SUME](proto/RS5_SUME/RS5.xpr) in Vivado. Right click on BRAM and select the option **Reset output products** in Vivado whenever the `.coe` file is regenerated.
-4. Run synthesis, implementation, and generate the bitstream.
-5. Program the device. Capture serial output at 115200 baud:
-   ```bash
-   tio /dev/ttyUSB1 -b 115200 --map ICRNL,INLCRNL
-   ```
+Select the target platform:
 
----
+#### Digilent Nexys A7
+
+```bash
+cd proto/Nexys_A7
+```
+
+#### NetFPGA SUME
+
+```bash
+cd proto/NetFPGA_SUME
+```
+
+The default application is `baremetal/benchmarks/coremark`. To build another application, use the
+`APP` variable.
+
+For example, to build `hello` up to FPGA implementation:
+
+```bash
+make APP=newlib/examples/hello
+```
+
+This is equivalent to:
+
+```bash
+make impl APP=newlib/examples/hello
+```
+
+To generate the bitstream:
+
+```bash
+make bit APP=newlib/examples/hello
+```
+
+To generate the bitstream if necessary and program the FPGA:
+
+```bash
+make flash APP=newlib/examples/hello
+```
+
+UART output can be monitored with:
+
+```bash
+make monitor
+```
+
+The most commonly used targets are:
+
+```text
+make app        Build the selected application
+make mem        Generate the BRAM initialization image
+make prepare    Prepare the Vivado project and IPs
+make synth      Run synthesis
+make impl       Run implementation (default)
+make bit        Generate the bitstream
+make flash      Program the FPGA
+make monitor    Open the UART serial monitor
+make clean      Remove generated build files
+```
+
+For the complete FPGA prototyping documentation, including project structure,
+Vivado requirements, memory initialization, IP management, manual Vivado flow,
+build dependencies and platform-specific details, see
+[`proto/README.md`](proto/README.md).
 
 ## Architectural compliance (RISCOF)
 
