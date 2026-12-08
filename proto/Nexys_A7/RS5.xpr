@@ -579,7 +579,7 @@
       </Config>
     </FileSet>
     <FileSet Name="DRAM_Vector_RegBank" Type="BlockSrcs" RelSrcDir="$PSRCDIR/DRAM_Vector_RegBank" RelGenDir="$PGENDIR/DRAM_Vector_RegBank">
-      <File Path="$PSRCDIR/sources_1/ip/DRAM_Vector_RegBank_1/DRAM_Vector_RegBank.xci">
+      <File Path="$PSRCDIR/sources_1/ip/DRAM_Vector_RegBank/DRAM_Vector_RegBank.xci">
         <FileInfo>
           <Attr Name="UsedIn" Val="synthesis"/>
           <Attr Name="UsedIn" Val="implementation"/>
