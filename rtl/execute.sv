@@ -141,6 +141,8 @@ module execute
     logic           write_enable;
     logic           exc_ilegal_csr_inst;
     logic           exc_ilegal_vector;
+    /* A vector instruction that raises no illegal-instruction exception */
+    logic           vector_enable;
 
 //////////////////////////////////////////////////////////////////////////////
 // ALU
@@ -588,8 +590,10 @@ module execute
             (vstart_nonzero_i && !is_vset)
         );
 
+        assign vector_enable = ctrl_i.is_vector && !exc_ilegal_vector;
+
         /* Every vector instruction that completes makes the state Dirty */
-        assign vector_dirty_o = ctrl_i.is_vector && !exc_ilegal_vector && !hold_o && !stall;
+        assign vector_dirty_o = vector_enable && !hold_o && !stall;
 
         vectorUnit #(
             .Environment           (Environment          ),
@@ -609,7 +613,7 @@ module execute
             .reset_n                (reset_n),
             .stall                  (stall),
             .instruction_i          (instruction_i),
-            .enable_i               (ctrl_i.is_vector && !exc_ilegal_vector),
+            .enable_i               (vector_enable),
             .vector_operation_i     (ctrl_i.vector_op),
             .op1_scalar_i           (rs1_data_i),
             .op2_scalar_i           (rs2_data_i),
@@ -629,6 +633,7 @@ module execute
     end
     else begin : v_gen_off
         assign exc_ilegal_vector = 1'b0;
+        assign vector_enable     = 1'b0;
         assign vector_dirty_o    = 1'b0;
         assign hold_vector  = '0;
         assign vector_wr_en = '0;
@@ -941,7 +946,7 @@ module execute
 
     always_comb begin
         unique case (1'b1)
-            ctrl_i.is_vector:   write_enable = ctrl_i.rd_we && rd_i != '0 && vector_wr_en && !exc_ilegal_vector;
+            ctrl_i.is_vector:   write_enable = ctrl_i.rd_we && rd_i != '0 && vector_wr_en && vector_enable;
             ctrl_i.is_sc:       write_enable = we_atomic;
             ctrl_i.is_amo:      write_enable = we_atomic;
             default:            write_enable = we_default;
