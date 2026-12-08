@@ -230,31 +230,31 @@ cd proto/Nexys_A7
 cd proto/NetFPGA_SUME
 ```
 
-The default application is `coremark`. To build another application, use the
+The default application is `baremetal/benchmarks/coremark`. To build another application, use the
 `APP` variable.
 
 For example, to build `hello` up to FPGA implementation:
 
 ```bash
-make APP=hello
+make APP=newlib/examples/hello
 ```
 
 This is equivalent to:
 
 ```bash
-make impl APP=hello
+make impl APP=newlib/examples/hello
 ```
 
 To generate the bitstream:
 
 ```bash
-make bit APP=hello
+make bit APP=newlib/examples/hello
 ```
 
 To generate the bitstream if necessary and program the FPGA:
 
 ```bash
-make flash APP=hello
+make flash APP=newlib/examples/hello
 ```
 
 UART output can be monitored with:

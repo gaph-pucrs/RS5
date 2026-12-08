@@ -106,7 +106,7 @@ directory.
 The default application is:
 
 ```text
-coremark
+baremetal/benchmarks/coremark
 ```
 
 Therefore:
@@ -118,7 +118,7 @@ make
 is equivalent to:
 
 ```bash
-make APP=coremark
+make APP=baremetal/benchmarks/coremark
 ```
 
 and performs the complete build up to the FPGA bitstream.
@@ -126,13 +126,13 @@ and performs the complete build up to the FPGA bitstream.
 A different application can be selected with `APP`:
 
 ```bash
-make APP=hello
+make APP=newlib/examples/hello
 ```
 
 or:
 
 ```bash
-make bit APP=hello
+make bit APP=newlib/examples/hello
 ```
 
 ---
@@ -175,7 +175,7 @@ stage needs to be executed again.
 If nothing relevant has changed, a second:
 
 ```bash
-make bit APP=hello
+make bit APP=newlib/examples/hello
 ```
 
 should not repeat synthesis, implementation or bitstream generation.
@@ -187,20 +187,20 @@ should not repeat synthesis, implementation or bitstream generation.
 To explicitly compile the selected application:
 
 ```bash
-make app APP=hello
+make app APP=newlib/examples/hello
 ```
 
 The application is built from:
 
 ```text
-app/<application>/
+app/<application-path>/
 ```
 
 For example:
 
 ```text
-app/coremark/
-app/hello/
+app/baremetal/benchmarks/coremark/
+app/newlib/examples/hello/
 ```
 
 ### Application source changes
@@ -209,8 +209,8 @@ If the source code of an application is modified, explicitly rebuild the
 application before rebuilding the FPGA:
 
 ```bash
-make app APP=hello
-make bit APP=hello
+make app APP=newlib/examples/hello
+make bit APP=newlib/examples/hello
 ```
 
 This ensures that the application binary used to generate `memimage.coe`
@@ -235,7 +235,7 @@ proto/init_mem.py
 To generate the memory image explicitly:
 
 ```bash
-make mem APP=coremark
+make mem APP=baremetal/benchmarks/coremark
 ```
 
 The automated flow configures the BRAM initialization during synthesis.
@@ -277,7 +277,7 @@ rebuilt, so running `make prepare` manually is normally unnecessary.
 To run only the required stages up to synthesis:
 
 ```bash
-make synth APP=hello
+make synth APP=newlib/examples/hello
 ```
 
 The synthesis stage generates:
@@ -299,7 +299,7 @@ common/synth.tcl
 To run the required stages up to implementation:
 
 ```bash
-make impl APP=hello
+make impl APP=newlib/examples/hello
 ```
 
 Implementation uses the synthesis checkpoint and generates:
@@ -326,7 +326,7 @@ Generated reports are written to the reports directory.
 To generate the FPGA bitstream:
 
 ```bash
-make bit APP=hello
+make bit APP=newlib/examples/hello
 ```
 
 The generated bitstream is:
@@ -344,13 +344,13 @@ common/build.tcl
 The default Make target is the bitstream build, so:
 
 ```bash
-make APP=hello
+make APP=newlib/examples/hello
 ```
 
 and:
 
 ```bash
-make bit APP=hello
+make bit APP=newlib/examples/hello
 ```
 
 perform the same final build target.
@@ -362,7 +362,7 @@ perform the same final build target.
 To build the bitstream if necessary and program the FPGA:
 
 ```bash
-make flash APP=hello
+make flash APP=newlib/examples/hello
 ```
 
 Programming is performed by:
@@ -402,7 +402,7 @@ localhost:3121
 It can be overridden:
 
 ```bash
-make flash APP=hello HW_SERVER=localhost:3121
+make flash APP=newlib/examples/hello HW_SERVER=localhost:3121
 ```
 
 ---
@@ -503,12 +503,12 @@ Examples:
 
 ```bash
 make
-make app APP=hello
-make mem APP=hello
-make synth APP=hello
-make impl APP=hello
-make bit APP=hello
-make flash APP=hello
+make app APP=newlib/examples/hello
+make mem APP=newlib/examples/hello
+make synth APP=newlib/examples/hello
+make impl APP=newlib/examples/hello
+make bit APP=newlib/examples/hello
+make flash APP=newlib/examples/hello
 make monitor
 make clean
 ```
@@ -522,7 +522,7 @@ Some useful variables can be overridden directly from the command line.
 ### Application
 
 ```bash
-make APP=hello
+make APP=newlib/examples/hello
 ```
 
 Default:
@@ -618,7 +618,7 @@ From the RS5 repository root, compile the desired application.
 For CoreMark:
 
 ```bash
-make -C app/coremark
+make -C app/baremetal/benchmarks/coremark
 ```
 
 For another application:
@@ -633,7 +633,7 @@ directory.
 For example:
 
 ```text
-app/coremark/coremark.bin
+app/baremetal/benchmarks/coremark/coremark.bin
 ```
 
 ---
@@ -649,7 +649,7 @@ cd proto
 Generate `memimage.coe` from the application binary:
 
 ```bash
-python3 init_mem.py ../app/coremark/coremark.bin
+python3 init_mem.py ../app/baremetal/benchmarks/coremark/coremark.bin
 ```
 
 This generates or updates:

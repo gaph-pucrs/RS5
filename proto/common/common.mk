@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 
 # Shared FPGA flow; platform-specific values are defined by the including Makefile.
-APP       ?= coremark
+APP       ?= baremetal/benchmarks/coremark
 VIVADO    ?= vivado
 PYTHON    ?= python3
 GIT       ?= git
@@ -23,7 +23,9 @@ CONSTRAINT_FILELIST := $(PLATFORM_DIR)/filelists/constraints.f
 IP_MANIFEST         := $(PLATFORM_DIR)/filelists/ips.f
 IP_DIR              := $(PLATFORM_DIR)/ips
 APP_DIR             := $(ROOT_DIR)/app/$(APP)
-MEM_INPUT           := $(APP_DIR)/$(APP).bin
+APP_BIN             ?= $(notdir $(APP_DIR)).bin
+MEM_INPUT           := $(APP_DIR)/$(APP_BIN)
+APP_KEY             := $(subst /,_,$(APP))
 MEM_COE             := $(PLATFORM_DIR)/memimage.coe
 BUILD_DIR           := $(PLATFORM_DIR)/build
 REPORT_DIR          := $(PLATFORM_DIR)/reports
@@ -54,7 +56,7 @@ ROUTE_DCP := $(BUILD_DIR)/post_route.dcp
 BITSTREAM := $(REPORT_DIR)/RS5.bit
 
 
-MEM_STAMP := $(BUILD_DIR)/.mem-$(APP)
+MEM_STAMP := $(BUILD_DIR)/.mem-$(APP_KEY)
 
 TIMING_RPT := $(REPORT_DIR)/timing_summary.rpt
 UTIL_RPT   := $(REPORT_DIR)/utilization.rpt
@@ -143,9 +145,10 @@ help:
 	@echo ""
 	@echo "Examples:"
 	@echo "  make"
-	@echo "  make bit APP=hello"
-	@echo "  make reports APP=coremark"
-	@echo "  make flash APP=coremark"
+	@echo "  make bit APP=newlib/examples/hello"
+	@echo "  make bit APP=baremetal/tests/riscv-tests APP_BIN=test.bin"
+	@echo "  make reports APP=baremetal/benchmarks/coremark"
+	@echo "  make flash APP=baremetal/benchmarks/coremark"
 
 
 
