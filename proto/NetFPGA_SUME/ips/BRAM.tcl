@@ -22,7 +22,7 @@ if { [string first $scripts_vivado_version $current_vivado_version] == -1 } {
 
 set list_projs [get_projects -quiet]
 if { $list_projs eq "" } {
-  create_project RS5 RS5_SUME -part xc7vx690tffg1761-3
+  create_project RS5 NetFPGA_SUME -part xc7vx690tffg1761-3
   set_property target_language Verilog [current_project]
   set_property simulator_language Mixed [current_project]
 }
@@ -63,7 +63,7 @@ if { $bCheckIPsPassed != 1 } {
 # Directory where this Tcl script is located
 set script_dir [file dirname [file normalize [info script]]]
 
-# memimage.coe is located in proto/, one directory above RS5_SUME/
+# memimage.coe is located in its respective platform folder
 set coe_file [file normalize [file join $script_dir .. memimage.coe]]
 
 if {![file exists $coe_file]} {

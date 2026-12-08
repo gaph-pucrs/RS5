@@ -213,7 +213,7 @@ prepare:
 # FPGA flow
 # ---------------------------------------------------------------------
 
-$(SYNTH_DCP): $(MEM_STAMP) $(SOURCES)
+$(SYNTH_DCP): $(MEM_STAMP) $(SOURCES) $(SYNTH_TCL)
 
 	@mkdir -p "$(BUILD_DIR)"
 
@@ -232,7 +232,7 @@ synth: $(SYNTH_DCP)
 
 
 
-$(ROUTE_DCP): $(SYNTH_DCP)
+$(ROUTE_DCP): $(SYNTH_DCP) $(IMPL_TCL)
 
 	"$(VIVADO)" \
 	-mode batch \
@@ -257,7 +257,7 @@ reports: $(REPORT_STAMP)
 
 impl: $(REPORT_STAMP)
 
-$(BITSTREAM): $(ROUTE_DCP) $(REPORT_STAMP)
+$(BITSTREAM): $(ROUTE_DCP) $(REPORT_STAMP) $(BUILD_TCL)
 
 	"$(VIVADO)" \
 	-mode batch \

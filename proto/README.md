@@ -26,43 +26,24 @@ Both flows use the same RTL sources, constraints, Vivado projects and IPs.
 ```text
 proto/
 ├── README.md
-├── init_mem.py
-├── memimage.coe
-├── Peripherals.sv
-├── UART_RX_CTRL.sv
-├── UART_TX_CTRL.vhd
-├── Debouncer.vhd
 │
-├── common/
-│   ├── synth.tcl
-│   ├── impl.tcl
-│   ├── build.tcl
-│   ├── program.tcl
-│   ├── prepare_project.tcl
-│   ├── ip_manage.tcl
-│   │
-│   ├── filelists/
-│   │   ├── fpga_common.f
-│   │   ├── nexys.f
-│   │   ├── nexys_constraints.f
-│   │   ├── nexys_ips.f
-│   │   ├── sume.f
-│   │   ├── sume_constraints.f
-│   │   └── sume_ips.f
-│   │
-│   └── ip/
-│       ├── nexys/
-│       └── sume/
+├── common/                     shared by every platform
+│   ├── common.mk               Make flow (included by each platform Makefile)
+│   ├── init_mem.py
+│   ├── rtl/                    Peripherals, UART, Debouncer, fpga_common.f
+│   └── tcl/                    prepare, ip_manage, synth, impl, reports, build, program
 │
-├── RS5_NEXYS/
-│   ├── Makefile
+├── Nexys_A7/
+│   ├── Makefile                platform settings + include ../common/common.mk
 │   ├── RS5.xpr
-│   └── RS5_FPGA_Platform_NEXYS.sv
+│   ├── RS5_FPGA_Platform_NEXYS.sv
+│   ├── RS5.srcs/               constraints and IP .xci files
+│   ├── filelists/              nexys.f, constraints.f, ips.f
+│   ├── ips/                    IP recreation scripts
+│   ├── build/                  generated: checkpoints and Make stamps
+│   └── reports/                generated: RS5.bit and .rpt reports
 │
-└── RS5_SUME/
-    ├── Makefile
-    ├── RS5.xpr
-    └── RS5_FPGA_Platform_SUME.sv
+└── NetFPGA_SUME/               same layout as Nexys_A7 (sume.f, RS5_FPGA_Platform_SUME.sv)
 ```
 
 Platform-specific files are kept inside their corresponding directories,
@@ -106,13 +87,13 @@ Vivado
 ### NetFPGA SUME
 
 ```bash
-cd proto/RS5_SUME
+cd proto/NetFPGA_SUME
 ```
 
 ### Nexys A7
 
 ```bash
-cd proto/RS5_NEXYS
+cd proto/Nexys_A7
 ```
 
 All following Make commands are executed from the selected platform
@@ -690,13 +671,13 @@ python3 init_mem.py ../app/<application>/<application>.bin
 For Nexys A7:
 
 ```text
-proto/RS5_NEXYS/RS5.xpr
+proto/Nexys_A7/RS5.xpr
 ```
 
 For NetFPGA SUME:
 
 ```text
-proto/RS5_SUME/RS5.xpr
+proto/NetFPGA_SUME/RS5.xpr
 ```
 
 The project can be opened using the Vivado GUI.
@@ -710,13 +691,13 @@ Ensure that the correct platform top-level file is present.
 For Nexys A7:
 
 ```text
-RS5_NEXYS/RS5_FPGA_Platform_NEXYS.sv
+Nexys_A7/RS5_FPGA_Platform_NEXYS.sv
 ```
 
 For NetFPGA SUME:
 
 ```text
-RS5_SUME/RS5_FPGA_Platform_SUME.sv
+NetFPGA_SUME/RS5_FPGA_Platform_SUME.sv
 ```
 
 Also verify that the correct platform constraints are included.

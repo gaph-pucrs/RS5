@@ -12,7 +12,8 @@ set_property CONFIG_VOLTAGE 1.8 [current_design]
 ##System Clock signal (200 MHz)
 set_property -dict { PACKAGE_PIN G18   IOSTANDARD LVDS     } [get_ports { clk_n }]; #IO_L13N_T2_MRCC_38 Sch=fpga_sysclk_n
 set_property -dict { PACKAGE_PIN H19   IOSTANDARD LVDS     } [get_ports { clk_p }]; #IO_L13P_T2_MRCC_38 Sch=fpga_sysclk_p
-create_clock -add -name sys_clk_pin -period 5.00 -waveform {0 2.5} [get_ports {clk_p}]; 
+# clk_p (200 MHz) is constrained by the clk_wiz_0 IP; a second create_clock duplicates every clock.
+#create_clock -add -name sys_clk_pin -period 5.00 -waveform {0 2.5} [get_ports {clk_p}]; 
 
 ##QDRII_CLK (200 MHz)
 ## Note: This clock is used by the MIG for the QDRII+ A and B modules. It should not be used for other purposes in designs that use the QDRII+ A and/or B modules
