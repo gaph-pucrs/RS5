@@ -25,6 +25,7 @@ IP_DIR              := $(PLATFORM_DIR)/ips
 APP_DIR             := $(ROOT_DIR)/app/$(APP)
 MEM_INPUT           := $(APP_DIR)/$(APP).bin
 MEM_COE             := $(PLATFORM_DIR)/memimage.coe
+BUILD_DIR           := $(PLATFORM_DIR)/build
 REPORT_DIR          := $(PLATFORM_DIR)/reports
 
 export HW_TARGET
@@ -48,18 +49,18 @@ PROGRAM_TCL := $(COMMON_DIR)/tcl/program.tcl
 # Generated files
 # ---------------------------------------------------------------------
 
-SYNTH_DCP := $(REPORT_DIR)/post_synth.dcp
-ROUTE_DCP := $(REPORT_DIR)/post_route.dcp
+SYNTH_DCP := $(BUILD_DIR)/post_synth.dcp
+ROUTE_DCP := $(BUILD_DIR)/post_route.dcp
 BITSTREAM := $(REPORT_DIR)/RS5.bit
 
 
-MEM_STAMP := $(REPORT_DIR)/.mem-$(APP)
+MEM_STAMP := $(BUILD_DIR)/.mem-$(APP)
 
 TIMING_RPT := $(REPORT_DIR)/timing_summary.rpt
 UTIL_RPT   := $(REPORT_DIR)/utilization.rpt
 POWER_RPT  := $(REPORT_DIR)/power.rpt
 
-REPORT_STAMP := $(REPORT_DIR)/.reports
+REPORT_STAMP := $(BUILD_DIR)/.reports
 
 # ---------------------------------------------------------------------
 # Sources
@@ -168,8 +169,8 @@ $(MEM_INPUT):
 
 
 $(MEM_STAMP): $(MEM_INPUT) $(COMMON_DIR)/init_mem.py
-	@mkdir -p "$(REPORT_DIR)"
-	@rm -f "$(REPORT_DIR)"/.mem-*
+	@mkdir -p "$(BUILD_DIR)"
+	@rm -f "$(BUILD_DIR)"/.mem-*
 	@"$(PYTHON)" "$(COMMON_DIR)/init_mem.py" "$(MEM_INPUT)" "$(MEM_COE)"
 	@touch "$@"
 
@@ -214,7 +215,7 @@ prepare:
 
 $(SYNTH_DCP): $(MEM_STAMP) $(SOURCES)
 
-	@mkdir -p "$(REPORT_DIR)"
+	@mkdir -p "$(BUILD_DIR)"
 
 	$(MAKE) prepare
 
@@ -304,7 +305,7 @@ monitor:
 
 clean:
 
-	rm -rf "$(REPORT_DIR)"
+	rm -rf "$(BUILD_DIR)" "$(REPORT_DIR)"
 
 	rm -rf "$(PLATFORM_DIR)/.Xil"
 

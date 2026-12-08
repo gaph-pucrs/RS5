@@ -176,19 +176,16 @@ post_route.dcp
     RS5.bit
 ```
 
-The generated FPGA files are stored under:
-
-```text
-build/
-```
-
-For example:
+Intermediate files (checkpoints and Make stamps) are stored under `build/`;
+the bitstream and reports under `reports/`:
 
 ```text
 build/
 ├── post_synth.dcp
-├── post_route.dcp
-└── RS5.bit
+└── post_route.dcp
+reports/
+├── RS5.bit
+└── *.rpt
 ```
 
 GNU Make uses these files and their dependencies to determine whether a
@@ -339,7 +336,7 @@ common/impl.tcl
 This stage performs the main implementation operations, including placement
 and routing.
 
-Generated reports may also be written to the build directory.
+Generated reports are written to the reports directory.
 
 ---
 
@@ -514,7 +511,7 @@ make mem        generate proto/memimage.coe
 make prepare    prepare the Vivado project and required IPs
 make synth      generate build/post_synth.dcp
 make impl       generate build/post_route.dcp
-make bit        generate build/RS5.bit
+make bit        generate reports/RS5.bit
 make flash      build if necessary and program the FPGA
 make monitor    open the UART serial monitor
 make clean      remove generated FPGA build products
