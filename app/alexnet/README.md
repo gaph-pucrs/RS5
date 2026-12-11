@@ -7,8 +7,8 @@ PyTorch. Each layer step (conv, relu, maxpool, fc) is timed on its own.
 ## Weights and dataset
 
 The weights (`params/`) and the input image (`dataset/`) are generated, not tracked, with the
-**alexnet-utils** scripts (`../../../tools/alexnet-utils`, or `UTILS=<dir>`). They need a Python with
-PyTorch, torchvision and Numpy:
+[alexnet-utils](https://github.com/santosantonio1/alexnet-utils) scripts (`UTILS=<dir>`, default `../../../tools/alexnet-utils`). They need a Python with PyTorch,
+torchvision and Numpy:
 
 ```sh
 make headers PYTHON=<python with torch>
