@@ -4,21 +4,10 @@ FPGA prototyping is organized per platform. Each supported board has its
 own Vivado project, top-level RTL file and Makefile, while sharing the
 common FPGA automation scripts.
 
-Currently supported platforms:
-
-- Digilent Nexys A7
-- NetFPGA SUME
-- AMD Kria KR260
-
-Two FPGA prototyping flows are available:
-
-1. **Automated flow** — uses the platform Makefile and is recommended for
-   normal development.
-2. **Manual Vivado flow** — performs the FPGA flow directly through Vivado
-   and is useful for debugging, inspecting intermediate stages or developing
-   the automation itself.
-
-Both flows use the same RTL sources, constraints, Vivado projects and IPs.
+Use the [automated flow](#automated-flow) for Nexys A7, NetFPGA SUME and
+AMD Kria KR260. The [manual Vivado flow](#manual-vivado-flow) covers Nexys
+and SUME. The [KR260 guide](KRIA/README.md) explains how to initialize the
+processing system (PS) and program the programmable logic (PL) over JTAG.
 
 ---
 
@@ -32,7 +21,7 @@ proto/
 │   ├── common.mk               Make flow (included by each platform Makefile)
 │   ├── init_mem.py
 │   ├── rtl/                    Peripherals, UART, Debouncer, fpga_common.f
-│   └── tcl/                    prepare, ip_manage, synth, impl, reports, build, program
+│   └── tcl/                    prepare_project, ip_manage, synth, impl, reports, build, program
 │
 ├── Nexys_A7/
 │   ├── Makefile                platform settings + include ../common/common.mk
@@ -45,7 +34,20 @@ proto/
 │   └── reports/                generated: RS5.bit and .rpt reports
 │
 ├── NetFPGA_SUME/               same layout as Nexys_A7 (sume.f, RS5_FPGA_Platform_SUME.sv)
-└── KRIA/                       KR260 PS/PL integration (kria.f, RS5_FPGA_Platform_KRIA.sv)
+└── KRIA/
+    ├── Makefile                KR260 build, JTAG and UART test targets
+    ├── RS5_FPGA_Platform_KRIA.sv
+    ├── RS5_FPGA_Platform_KRIA_Core.sv
+    ├── create_project.tcl      Vivado project and PS block design
+    ├── export_xsa.tcl          hardware description for PS initialization
+    ├── run_ps.tcl              XSDB startup sequence
+    ├── bridge/                 standalone Cortex-A53 UART firmware
+    ├── constraints/            PMOD1 pin assignments
+    ├── filelists/              kria.f, constraints.f, ips.f
+    ├── ips/                    IP recreation scripts
+    ├── tests/                  XSim UART echo test
+    ├── build/                  generated project, checkpoints and firmware
+    └── reports/                generated bitstream, XSA and reports
 ```
 
 Platform-specific files are kept inside their corresponding directories,
@@ -60,31 +62,26 @@ while common RTL and automation scripts are shared.
 - RISC-V toolchain
 - `tio` for UART monitoring
 
+The KR260 also uses the KR260 SOM board files, `unzip`, an AArch64
+compiler and linker, and XSDB for JTAG startup. The tested Vivado
+installations include the AArch64 tools and XSDB. See the
+[KR260 requirements](KRIA/README.md#requirements) for details.
+
 # Automated flow
 
 The automated flow is controlled by a Makefile inside each platform
 directory.
 
-The Makefile is responsible for determining when a stage must be rebuilt,
-while the Tcl scripts execute the corresponding Vivado operation.
-
-The intended separation is:
-
-```text
-GNU Make
-   |
-   | decides what must be rebuilt
-   v
-Tcl scripts
-   |
-   | execute the requested FPGA stage
-   v
-Vivado
-```
+Make determines which stages need rebuilding. Vivado runs the Tcl scripts
+for project preparation, synthesis, implementation, reports and bitstream
+generation. The [programming step](#fpga-programming) depends on the board.
 
 ---
 
 ## Selecting a platform
+
+From the repository root, choose a board and run the remaining Make
+commands from its directory.
 
 ### NetFPGA SUME
 
@@ -104,45 +101,16 @@ cd proto/Nexys_A7
 cd proto/KRIA
 ```
 
-The project is generated automatically. Open `make monitor` first, then
-run `make run-ps APP=newlib/examples/hello` in another terminal. This
-resets the MPSoC and starts the USB and PMOD1 consoles using Vivado's XSDB.
-The [KR260 guide](KRIA/README.md) covers wiring, tool paths and UART tests.
-
-All following Make commands are executed from the selected platform
-directory.
+Make generates the project from Tcl. See the [KR260 guide](KRIA/README.md)
+for the USB and PMOD1 connections, tool setup and UART echo test.
 
 ---
 
 ## Building the FPGA
 
-The default application is:
-
-```text
-baremetal/benchmarks/coremark
-```
-
-Therefore:
-
-```bash
-make
-```
-
-is equivalent to:
-
-```bash
-make APP=baremetal/benchmarks/coremark
-```
-
-and runs implementation and reports. Use `make bit` to generate a bitstream.
-
-A different application can be selected with `APP`:
-
-```bash
-make APP=newlib/examples/hello
-```
-
-or:
+Running `make` is equivalent to `make impl APP=baremetal/benchmarks/coremark`.
+It runs through implementation and generates reports. To build a bitstream
+for another application, pass its path relative to `app/` as `APP`.
 
 ```bash
 make bit APP=newlib/examples/hello
@@ -170,8 +138,8 @@ post_route.dcp
     RS5.bit
 ```
 
-Intermediate files (checkpoints and Make stamps) are stored under `build/`;
-the bitstream and reports under `reports/`:
+Each platform stores checkpoints and Make stamps in `build/` and writes
+the bitstream and implementation reports to `reports/`.
 
 ```text
 build/
@@ -185,13 +153,13 @@ reports/
 GNU Make uses these files and their dependencies to determine whether a
 stage needs to be executed again.
 
-If nothing relevant has changed, a second:
+On the KR260, `make xsa` also exports `reports/RS5.xsa` and extracts
+`build/psu_init.tcl`. The independent `make bridge` target builds
+`build/bridge.elf`. Run `make xsa bridge APP=newlib/examples/hello` to
+prepare all JTAG inputs without using XSDB or connecting a board.
 
-```bash
-make bit APP=newlib/examples/hello
-```
-
-should not repeat synthesis, implementation or bitstream generation.
+Repeating `make bit` with the same application and unchanged build inputs
+reuses the existing bitstream.
 
 ---
 
@@ -218,8 +186,9 @@ app/newlib/examples/hello/
 
 ### Application source changes
 
-If the source code of an application is modified, explicitly rebuild the
-application before rebuilding the FPGA:
+The FPGA build compiles the application if the binary is missing. After
+editing application sources, explicitly rebuild the binary and use the
+same `APP` for the next FPGA target.
 
 ```bash
 make app APP=newlib/examples/hello
@@ -249,11 +218,19 @@ The automated flow configures the BRAM initialization during synthesis.
 
 ## Project and IP preparation
 
-Before synthesis, the Vivado project and required IPs can be prepared with:
+On Nexys A7 and SUME, `make prepare` expects an existing `memimage.coe`.
+To inspect a project before synthesis, run these commands on any board.
 
 ```bash
-make prepare
+make mem APP=newlib/examples/hello
+make prepare APP=newlib/examples/hello
 ```
+
+On the KR260, `make prepare` already depends on `make mem` and
+`make create-project`. It generates `build/vivado/RS5.xpr` from
+[create_project.tcl](KRIA/create_project.tcl). When the Vivado release
+changes, Make regenerates the project and the PS block design before
+synthesis to avoid locked IPs.
 
 This stage uses:
 
@@ -352,100 +329,52 @@ The default target stops after implementation and reports.
 
 ## FPGA programming
 
-To build the bitstream if necessary and program the FPGA:
+Open [the UART monitor](#serial-monitoring) in another terminal before
+programming to catch the first message. **Programming the KR260 resets
+the entire MPSoC and stops any running OS.** The following command builds
+the required files and programs the selected board.
 
 ```bash
 make flash APP=newlib/examples/hello
 ```
 
-On the KR260, `make flash` calls `run-ps`, which uses `KRIA/run_ps.tcl`
-to initialize the PS, load the bitstream and run the A53 UART bridge.
-Nexys A7 and SUME use `common/tcl/program.tcl`.
+| Platform | Programming script | JTAG selection |
+| --- | --- | --- |
+| Nexys A7 | [program.tcl](common/tcl/program.tcl) in Vivado | `EXPECTED_DEVICE=xc7a100t` |
+| NetFPGA SUME | [program.tcl](common/tcl/program.tcl) in Vivado | `EXPECTED_DEVICE=xc7vx690t` |
+| KR260 | [run_ps.tcl](KRIA/run_ps.tcl) in XSDB | K26 `PS TAP`, `PSU` and Cortex-A53 core 0 on the same cable |
 
-Each platform Makefile defines the expected FPGA device.
+On the KR260, `make flash` and `make program` invoke `make run-ps`.
+XSDB initializes the PS, loads the bitstream and starts the A53 UART
+bridge, then disconnects. Use the same sequence for PMOD1 because the
+PS supplies the RS5 clock and the A53 firmware releases reset. The JTAG
+load is temporary. No Vitis installation is required.
 
-For example, the SUME configuration uses values equivalent to:
-
-```makefile
-EXPECTED_PART   := xc7vx690tffg1761-3
-EXPECTED_TOP    := RS5_FPGA_Platform
-EXPECTED_DEVICE := xc7vx690t
-```
-
-The Nexys A7 uses its corresponding Artix-7 part and programming device.
-
-The distinction is intentional:
-
-- `EXPECTED_PART` identifies the FPGA part used by the Vivado project.
-- `EXPECTED_TOP` identifies the HDL top module.
-- `EXPECTED_DEVICE` identifies the FPGA in the JTAG chain during
-  programming.
-
-This is particularly important on boards such as the NetFPGA SUME, where
-multiple programmable devices may appear in the JTAG chain.
-
-The default hardware server is:
-
-```text
-localhost:3121
-```
-
-It can be overridden:
-
-```bash
-make flash APP=newlib/examples/hello HW_SERVER=localhost:3121
-```
+The KR260 script automatically selects a single K26 even when other
+FPGA boards are connected. If it finds multiple K26 boards, it lists
+their cables and stops before reset. Use `HW_TARGET` to select a cable
+and `SERIAL` to select the UART port independently.
 
 ---
 
 ## Serial monitoring
 
-UART output can be monitored in a separate terminal with:
+Run the monitor in a separate terminal in the same platform directory.
+It defaults to `/dev/ttyUSB1` at 115200 baud.
 
 ```bash
 make monitor
 ```
 
-The default baud rate is:
-
-```text
-115200
-```
-
-A serial device can be specified explicitly:
+To use a different serial device, specify its path.
 
 ```bash
 make monitor SERIAL=/dev/ttyUSB0
 ```
 
-or:
-
-```bash
-make monitor SERIAL=/dev/ttyUSB1
-```
-
-When available, a persistent device path under:
-
-```text
-/dev/serial/by-id/
-```
-
-can also be used.
-
-For example:
-
-```bash
-make monitor SERIAL=/dev/serial/by-id/usb-Digilent_Digilent_USB_Device_<id>-if01-port0
-```
-
-The actual device depends on the board and host environment.
-
-To exit `tio`, press:
-
-```text
-Ctrl+T
-Q
-```
+Use `ls -l /dev/serial/by-id/` to find a persistent device path. The
+KR260 J4 console uses FTDI interface 01. To exit `tio`, press `Ctrl+T`
+followed by `q`.
 
 ---
 
@@ -457,24 +386,17 @@ To remove the generated FPGA build products:
 make clean
 ```
 
-This removes files generated by the automation without deleting platform
-sources, constraints, Tcl scripts, IP definitions or the Vivado project.
-
-After cleaning, the next build starts again from the FPGA build stages.
+This removes the platform's `build/` and `reports/` directories, `.Xil/`
+and Vivado logs and journals. Nexys A7 and SUME keep their versioned
+`RS5.xpr` projects. The KR260 project, A53 firmware and UART test files
+live under `build/` and are regenerated as needed. Application binaries
+under `app/` are left intact.
 
 ---
 
 ## Available Make targets
 
-Run:
-
-```bash
-make help
-```
-
-to display the available commands.
-
-Main targets:
+Run `make help` in the platform directory to see the available commands.
 
 ```text
 make            implementation and reports (same as make impl)
@@ -482,27 +404,17 @@ make app        compile the selected application
 make mem        generate memimage.coe beside the Vivado project
 make prepare    prepare the Vivado project and required IPs
 make synth      generate build/post_synth.dcp
-make impl       generate build/post_route.dcp
-make bit        generate reports/RS5.bit
+make impl       generate build/post_route.dcp and reports
+make reports    generate timing, utilization and power reports
+make bit        generate reports/RS5.bit (same as make all)
 make flash      build if necessary and program the FPGA
 make monitor    open the UART serial monitor
 make clean      remove generated FPGA build products
 make help       display the available commands
 ```
 
-Examples:
-
-```bash
-make
-make app APP=newlib/examples/hello
-make mem APP=newlib/examples/hello
-make synth APP=newlib/examples/hello
-make impl APP=newlib/examples/hello
-make bit APP=newlib/examples/hello
-make flash APP=newlib/examples/hello
-make monitor
-make clean
-```
+The [KR260 build options](KRIA/README.md#build-options) also cover
+`make xsa`, `make bridge` and `make test-uart`.
 
 ---
 
@@ -516,11 +428,10 @@ Some useful variables can be overridden directly from the command line.
 make APP=newlib/examples/hello
 ```
 
-Default:
-
-```text
-coremark
-```
+The default is `APP=baremetal/benchmarks/coremark`. The binary defaults
+to the last component of `APP` with a `.bin` suffix. Use `APP_BIN` for
+another filename. The KR260 Makefile selects `asm.bin` automatically for
+`APP=baremetal/examples/UART_RX`.
 
 ### Vivado executable
 
@@ -552,8 +463,13 @@ make monitor BAUD=115200
 make flash HW_SERVER=localhost:3121
 ```
 
-Platform-specific configuration such as the FPGA part, top module and JTAG
-device is defined directly in the respective Makefile.
+`HW_SERVER` defaults to `localhost:3121`. On the KR260, add
+`HW_TARGET=Xilinx/<serial>` or `HW_TARGET=<serial>` to select a specific
+JTAG cable. Replace `<serial>` with the serial number shown by the script.
+
+Each platform Makefile defines the Vivado part (`EXPECTED_PART`) and
+top-level module (`EXPECTED_TOP`). Nexys A7 and SUME also define the
+JTAG device (`EXPECTED_DEVICE`).
 
 ---
 
@@ -564,127 +480,56 @@ The manual steps below describe Nexys A7 and SUME. For KR260, use
 follow the [PS startup sequence](KRIA/README.md#how-the-board-starts)
 when programming.
 
-The FPGA flow can also be performed manually without using the platform
-Makefile.
-
-This is useful for:
-
-- inspecting the Vivado project;
-- debugging synthesis or implementation;
-- inspecting individual IPs;
-- modifying constraints;
-- analyzing reports;
-- developing or debugging the automation scripts.
-
-The manual and automated flows use the same design.
+Use Vivado directly to inspect the same sources, IPs, constraints and
+reports used by the automated flow.
 
 ---
 
 ## 1. Build the application
 
-From the RS5 repository root, compile the desired application.
-
-For CoreMark:
+From the RS5 repository root, compile CoreMark.
 
 ```bash
 make -C app/baremetal/benchmarks/coremark
 ```
 
-For another application:
-
-```bash
-make -C app/<application>
-```
-
-The resulting binary is expected inside the corresponding application
-directory.
-
-For example:
-
-```text
-app/baremetal/benchmarks/coremark/coremark.bin
-```
+The binary is `app/baremetal/benchmarks/coremark/coremark.bin`. For a
+different application, use its directory and binary in both steps.
 
 ---
 
 ## 2. Generate the BRAM initialization file
 
-Enter the `proto` directory:
+Enter the board directory with `cd proto/Nexys_A7` or
+`cd proto/NetFPGA_SUME`. Run the remaining commands from that directory.
 
 ```bash
-cd proto
+python3 ../common/init_mem.py ../../app/baremetal/benchmarks/coremark/coremark.bin memimage.coe
 ```
 
-Generate `memimage.coe` from the application binary:
-
-```bash
-python3 init_mem.py ../app/baremetal/benchmarks/coremark/coremark.bin
-```
-
-This generates or updates:
-
-```text
-proto/memimage.coe
-```
-
-For another application:
-
-```bash
-python3 init_mem.py ../app/<application>/<application>.bin
-```
+This generates `memimage.coe` beside the selected board's `RS5.xpr`.
 
 ---
 
 ## 3. Open the Vivado project
 
-For Nexys A7:
-
-```text
-proto/Nexys_A7/RS5.xpr
-```
-
-For NetFPGA SUME:
-
-```text
-proto/NetFPGA_SUME/RS5.xpr
-```
-
-The project can be opened using the Vivado GUI.
+Open the selected board's `RS5.xpr` in the Vivado GUI.
 
 ---
 
 ## 4. Verify project sources and constraints
 
-Ensure that the correct platform top-level file is present.
-
-For Nexys A7:
-
-```text
-Nexys_A7/RS5_FPGA_Platform_NEXYS.sv
-```
-
-For NetFPGA SUME:
-
-```text
-NetFPGA_SUME/RS5_FPGA_Platform_SUME.sv
-```
-
-Also verify that the correct platform constraints are included.
-
-The top-level filename and module name may differ. The Vivado project top
-must correspond to the actual SystemVerilog module declaration.
+Both boards use the top module `RS5_FPGA_Platform`. Verify that the
+project includes `RS5_FPGA_Platform_NEXYS.sv` for Nexys A7 or
+`RS5_FPGA_Platform_SUME.sv` for SUME and the constraints listed in
+`filelists/constraints.f`.
 
 ---
 
 ## 5. Update the BRAM initialization
 
-Ensure that the BRAM IP uses:
-
-```text
-proto/memimage.coe
-```
-
-as its initialization file.
+Set the BRAM IP's initialization file to the `memimage.coe` generated
+in step 2.
 
 Whenever `memimage.coe` changes, regenerate the BRAM output products before
 running synthesis so that the new application is included in the FPGA
@@ -697,22 +542,9 @@ resetting/regenerating output products when required.
 
 ## 6. Verify the required IPs
 
-Check that the platform-specific IPs are available and generated.
-
-The automated flow stores IP manifests under:
-
-```text
-common/filelists/
-```
-
-and IP creation recipes under:
-
-```text
-common/ip/
-```
-
-These files can be used as a reference when manually restoring or checking
-the Vivado project.
+Check that every IP listed in the selected board's `filelists/ips.f`
+has been generated. The board's `ips/` directory contains the Tcl recipes
+for recreating missing IPs.
 
 ---
 
@@ -725,7 +557,7 @@ Verify that synthesis completes successfully before proceeding.
 The automated equivalent is:
 
 ```bash
-make synth APP=<application>
+make synth APP=baremetal/benchmarks/coremark
 ```
 
 ---
@@ -737,7 +569,7 @@ Run implementation through routing.
 The automated equivalent is:
 
 ```bash
-make impl APP=<application>
+make impl APP=baremetal/benchmarks/coremark
 ```
 
 Review timing and utilization reports when required.
@@ -751,12 +583,15 @@ Generate the FPGA bitstream from Vivado.
 The automated equivalent is:
 
 ```bash
-make bit APP=<application>
+make bit APP=baremetal/benchmarks/coremark
 ```
 
 ---
 
 ## 10. Program the FPGA
+
+For applications that print once at startup, open the
+[UART monitor](#11-monitor-uart-output) before programming.
 
 Open the Vivado Hardware Manager.
 
@@ -768,7 +603,7 @@ bitstream.
 The automated equivalent is:
 
 ```bash
-make flash APP=<application>
+make flash APP=baremetal/benchmarks/coremark
 ```
 
 When using the NetFPGA SUME, ensure that the Virtex-7 FPGA is selected
@@ -830,141 +665,69 @@ Open serial terminal            make monitor
 
 # Automation scripts
 
-The common automation scripts are stored under:
+The platform Makefiles include [common/common.mk](common/common.mk).
+The shared Tcl scripts live in [common/tcl/](common/tcl/).
 
-```text
-proto/common/
-```
+| Script | Responsibility |
+| --- | --- |
+| [prepare_project.tcl](common/tcl/prepare_project.tcl) | Add sources and constraints, check the part and set the top module |
+| [ip_manage.tcl](common/tcl/ip_manage.tcl) | Check the IP manifest and recreate, upgrade and validate IPs as needed |
+| [synth.tcl](common/tcl/synth.tcl) | Configure BRAM and write the synthesis checkpoint |
+| [impl.tcl](common/tcl/impl.tcl) | Place and route the design and write the routed checkpoint |
+| [reports.tcl](common/tcl/reports.tcl) | Generate timing, utilization and power reports |
+| [build.tcl](common/tcl/build.tcl) | Write the bitstream from the routed checkpoint |
+| [program.tcl](common/tcl/program.tcl) | Program Nexys A7 and SUME through Vivado Hardware Manager |
 
-Their main responsibilities are:
-
-```text
-prepare_project.tcl
-    Prepare and validate project sources, constraints, FPGA part and top.
-
-ip_manage.tcl
-    Check and prepare platform-specific Vivado IPs.
-
-synth.tcl
-    Run synthesis and generate post_synth.dcp.
-
-impl.tcl
-    Open the synthesis checkpoint, run implementation and generate
-    post_route.dcp.
-
-build.tcl
-    Open the routed checkpoint and generate the FPGA bitstream.
-
-program.tcl
-    Connect to Vivado Hardware Manager, select the expected FPGA device
-    and program the generated bitstream.
-```
-
-The scripts are shared between the supported FPGA platforms whenever
-possible.
+The KR260 adds [create_project.tcl](KRIA/create_project.tcl),
+[export_xsa.tcl](KRIA/export_xsa.tcl) and [run_ps.tcl](KRIA/run_ps.tcl)
+for [PS initialization and JTAG startup](KRIA/README.md#how-the-board-starts).
 
 ---
 
 # Filelists
 
-Source organization is defined under:
+Each board has a `filelists/` directory. Its RTL filelist includes
+[rtl/rtl.f](../rtl/rtl.f), [common/rtl/fpga_common.f](common/rtl/fpga_common.f)
+and the board-specific sources. Paths inside each filelist are relative to
+that file.
 
-```text
-proto/common/filelists/
-```
-
-Common FPGA sources can be shared through:
-
-```text
-fpga_common.f
-```
-
-while each platform has its own filelists.
-
-For example:
-
-```text
-nexys.f
-nexys_constraints.f
-nexys_ips.f
-
-sume.f
-sume_constraints.f
-sume_ips.f
-```
-
-This allows the same automation scripts to support different FPGA platforms
-without hardcoding their source files.
+| Board | RTL | Constraints | IP manifest |
+| --- | --- | --- | --- |
+| Nexys A7 | [nexys.f](Nexys_A7/filelists/nexys.f) | [constraints.f](Nexys_A7/filelists/constraints.f) | [ips.f](Nexys_A7/filelists/ips.f) |
+| NetFPGA SUME | [sume.f](NetFPGA_SUME/filelists/sume.f) | [constraints.f](NetFPGA_SUME/filelists/constraints.f) | [ips.f](NetFPGA_SUME/filelists/ips.f) |
+| KR260 | [kria.f](KRIA/filelists/kria.f) | [constraints.f](KRIA/filelists/constraints.f) | [ips.f](KRIA/filelists/ips.f) |
 
 ---
 
 # IP maintenance
 
-Platform-specific IP information is stored under:
+During `make prepare`, [ip_manage.tcl](common/tcl/ip_manage.tcl) checks
+the IPs in the board's `filelists/ips.f`. It reads recreation recipes
+from that board's `ips/` directory. It writes `ip_status_before.rpt` and
+`ip_status_after.rpt` in the `reports/` directory next to the Vivado
+project. On the KR260 these reports are under `build/vivado/reports/`.
 
-```text
-proto/common/ip/
-```
-
-For example:
-
-```text
-common/ip/
-├── nexys/
-└── sume/
-```
-
-The corresponding IP manifests are located under:
-
-```text
-common/filelists/
-```
-
-IP verification and preparation are handled by:
-
-```text
-common/ip_manage.tcl
-```
-
-during:
-
-```bash
-make prepare
-```
-
-and automatically before a synthesis rebuild when required.
+The [KR260 recipes](KRIA/ips/) reuse the [Nexys A7 recipes](Nexys_A7/ips/)
+for the UART FIFO and both register banks. The script adapts the Vivado
+version check in memory. KR260 has its own BRAM recipe. Its PS and reset
+IPs belong to the `kria_ps` block design in [create_project.tcl](KRIA/create_project.tcl).
 
 ---
 
 # Generated files
 
-FPGA build products are stored inside the platform's:
+Paths are relative to the selected platform directory.
 
-```text
-build/
-```
+| Output | Location |
+| --- | --- |
+| BRAM image | `memimage.coe` on Nexys A7 and SUME, `build/vivado/memimage.coe` on KR260 |
+| Checkpoints | `build/post_synth.dcp`, `build/post_route.dcp` |
+| Timing, utilization and power | `reports/timing_summary.rpt`, `reports/utilization.rpt`, `reports/power.rpt` |
+| Bitstream | `reports/RS5.bit` |
+| KR260 project and hardware description | `build/vivado/RS5.xpr`, `reports/RS5.xsa` |
+| KR260 PS initialization and firmware | `build/psu_init.tcl`, `build/bridge.elf` |
+| KR260 UART simulation | `build/uart-test/` |
 
-directory.
-
-Typical files include:
-
-```text
-post_synth.dcp
-post_route.dcp
-RS5.bit
-timing_summary.rpt
-utilization.rpt
-```
-
-Vivado logs, journals, checkpoints, bitstreams and reports are generated
-artifacts and should not be treated as source files.
-
-Generated `*.rpt` reports are intentionally ignored by Git.
-
-Use:
-
-```bash
-make clean
-```
-
-to remove generated platform build products.
+Git ignores the generated `build/` and `reports/` directories. See
+[Cleaning generated files](#cleaning-generated-files) for the scope of
+`make clean`.

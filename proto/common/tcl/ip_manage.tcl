@@ -167,8 +167,7 @@ proc recreate_ip_from_recipe {ip_name recipe_dir} {
     puts "  $recipe"
 
     # KRIA recipes may reuse recipes exported by another Vivado release.
-    # Rewrite only the generated version guard in memory; do not modify the
-    # Nexys sources or any recipe on disk.
+    # Rewrite only the generated version guard in memory;
     set recipe_source_cmd source
     if {[string match "*/proto/KRIA/ips/*" [file normalize $recipe]]} {
         set recipe_source_cmd source_kria_recipe

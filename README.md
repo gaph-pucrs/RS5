@@ -3,8 +3,9 @@
 **RS5** is a parameterizable, 4-stage pipelined RISC-V processor written in SystemVerilog, developed at the [Hardware Design Support Group (GAPH)](https://nsesd.pucrs.br/), PUCRS, Brazil.
 
 [![RISCOF Passing](https://img.shields.io/badge/RISCOF-Passing-blue)](riscof/README.md)
-[![FPGA: Nexys A7](https://img.shields.io/badge/FPGA-Nexys%20A7-brightgreen)](proto/RS5)
+[![FPGA: Nexys A7](https://img.shields.io/badge/FPGA-Nexys%20A7-brightgreen)](proto/Nexys_A7)
 [![FPGA: NetFPGA SUME](https://img.shields.io/badge/FPGA-NetFPGA%20SUME-brightgreen)](proto/NetFPGA_SUME)
+[![FPGA: Kria KR260](https://img.shields.io/badge/FPGA-Kria%20KR260-brightgreen)](proto/KRIA/README.md)
 [![Silicon Proven](https://img.shields.io/badge/Silicon-Proven-blue)](https://www.linkedin.com/feed/update/urn:li:activity:7470952399667425280/)
 
 
@@ -21,9 +22,11 @@
     - [Simulate with Verilator](#simulate-with-verilator)
     - [Simulate with Modelsim/Questa](#simulate-with-modelsimquesta)
     - [Simulate with Xcelium](#simulate-with-xcelium)
+    - [Simulation monitors](#simulation-monitors)
     - [Vector regression tests](#vector-regression-tests)
   - [FPGA Prototyping](#fpga-prototyping)
-    - [Prototyping steps](#prototyping-steps)
+    - [Quick start](#quick-start)
+    - [Common build commands](#common-build-commands)
   - [Architectural compliance (RISCOF)](#architectural-compliance-riscof)
   - [Tutorials (in Portuguese)](#tutorials-in-portuguese)
   - [Cite this work](#cite-this-work)
@@ -206,96 +209,61 @@ A few checks are wrapped in `SKIP_ON_SAIL(...)` in the tests, where the model di
 
 ## FPGA Prototyping
 
-RS5 supports FPGA prototyping on the following platforms:
-
-- Digilent Nexys A7
-- NetFPGA SUME
-- AMD Kria KR260
-
-Each platform has its own Vivado project, top-level RTL and Makefile under
-`proto/`, while the FPGA automation is shared between platforms.
+All three boards use the same Make commands. See the [FPGA guide](proto/README.md)
+for prerequisites, Vivado project setup and the manual flow.
 
 ### Quick start
 
-Select the target platform:
+From the repository root, enter the same board directory in **two terminals**.
 
-#### Digilent Nexys A7
+| Board | Command |
+| --- | --- |
+| [Digilent Nexys A7](proto/Nexys_A7) | `cd proto/Nexys_A7` |
+| [NetFPGA SUME](proto/NetFPGA_SUME) | `cd proto/NetFPGA_SUME` |
+| [AMD Kria KR260](proto/KRIA/README.md) | `cd proto/KRIA` |
 
-```bash
-cd proto/Nexys_A7
-```
-
-#### NetFPGA SUME
-
-```bash
-cd proto/NetFPGA_SUME
-```
-
-#### AMD Kria KR260
+In the first terminal, open the UART before programming to catch the first
+message. Adjust `SERIAL` to match your board.
 
 ```bash
-cd proto/KRIA
-make run-ps APP=newlib/examples/hello
+make monitor SERIAL=/dev/ttyUSB1
 ```
 
-Open `make monitor SERIAL=/dev/ttyUSB1` in a separate terminal before
-programming. The KR260 flow resets the MPSoC over JTAG and starts the
-UART bridge with Vivado's XSDB. See the [KR260 guide](proto/KRIA/README.md)
-for USB and PMOD1 wiring and echo tests.
+**On the KR260, programming resets the entire MPSoC and stops any running OS.**
+Make uses Vivado's XSDB to initialize the PS over JTAG, program the PL and
+start the Cortex-A53 UART bridge. This flow works without Vitis. The
+[KR260 guide](proto/KRIA/README.md) covers USB and PMOD1 wiring, offline
+builds and UART tests.
 
-#### Common build commands
-
-The default application is `baremetal/benchmarks/coremark`. To build another application, use the
-`APP` variable.
-
-For example, to build `hello` up to FPGA implementation:
-
-```bash
-make APP=newlib/examples/hello
-```
-
-This is equivalent to:
-
-```bash
-make impl APP=newlib/examples/hello
-```
-
-To generate the bitstream:
-
-```bash
-make bit APP=newlib/examples/hello
-```
-
-To generate the bitstream if necessary and program the FPGA:
+In the second terminal, build and run the example. Expect `Hello World!` on the UART.
 
 ```bash
 make flash APP=newlib/examples/hello
 ```
 
-UART output can be monitored with:
+### Common build commands
+
+With no target, `make` runs implementation and generates reports. Omitting
+`APP` selects `baremetal/benchmarks/coremark`. After editing an application,
+rebuild its binary first and use the same `APP` for programming.
 
 ```bash
-make monitor
+make app APP=newlib/examples/hello
+make flash APP=newlib/examples/hello
 ```
-
-The most commonly used targets are:
 
 ```text
 make app        Build the selected application
 make mem        Generate the BRAM initialization image
 make prepare    Prepare the Vivado project and IPs
 make synth      Run synthesis
-make impl       Run implementation (default)
-make bit        Generate the bitstream
-make flash      Program the FPGA
+make impl       Run implementation and generate reports (default)
+make bit        Generate the bitstream without programming the board
+make flash      Build as needed and program the board
 make monitor    Open the UART serial monitor
 make clean      Remove generated build files
+make help       List commands for the selected board
 ```
-
-For the complete FPGA prototyping documentation, including project structure,
-Vivado requirements, memory initialization, IP management, manual Vivado flow,
-build dependencies and platform-specific details, see
-[`proto/README.md`](proto/README.md).
 
 ## Architectural compliance (RISCOF)
 
