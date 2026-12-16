@@ -9,6 +9,7 @@ proto/**/*.runs/**
 proto/**/*.cache/**
 proto/**/*.gen/**
 proto/**/*.ip_user_files/**
+proto/**/cong/**
 synthesis/**
 *.d
 *.o

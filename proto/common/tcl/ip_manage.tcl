@@ -166,7 +166,15 @@ proc recreate_ip_from_recipe {ip_name recipe_dir} {
     puts "Recreating IP '$ip_name' from:"
     puts "  $recipe"
 
-    if {[catch {source $recipe} err]} {
+    # KRIA recipes may reuse recipes exported by another Vivado release.
+    # Rewrite only the generated version guard in memory; do not modify the
+    # Nexys sources or any recipe on disk.
+    set recipe_source_cmd source
+    if {[string match "*/proto/KRIA/ips/*" [file normalize $recipe]]} {
+        set recipe_source_cmd source_kria_recipe
+    }
+
+    if {[catch {$recipe_source_cmd $recipe} err]} {
         fail "Could not recreate IP '$ip_name' from recipe: $err"
     }
 
@@ -176,6 +184,21 @@ proc recreate_ip_from_recipe {ip_name recipe_dir} {
     }
 
     return $new_ip
+}
+
+proc source_kria_recipe {recipe} {
+    set fd [open $recipe r]
+    set body [read $fd]
+    close $fd
+
+    set version_parts [split [version -short] .]
+    set active_version "[lindex $version_parts 0].[lindex $version_parts 1]"
+    regsub -all {set scripts_vivado_version 2025\.2} $body \
+        "set scripts_vivado_version $active_version" body
+
+    if {[catch {uplevel 1 $body} err opts]} {
+        return -options $opts $err
+    }
 }
 
 proc ensure_ip_exists {ip_name recipe_dir} {

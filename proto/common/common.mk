@@ -17,7 +17,9 @@ COMMON_DIR   := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 PROTO_DIR    := $(abspath $(COMMON_DIR)/..)
 ROOT_DIR     := $(abspath $(PROTO_DIR)/..)
 
-PROJECT_XPR         := $(PLATFORM_DIR)/RS5.xpr
+BUILD_DIR           := $(PLATFORM_DIR)/build
+PROJECT_DIR         ?= $(PLATFORM_DIR)
+PROJECT_XPR         := $(PROJECT_DIR)/RS5.xpr
 RTL_FILELIST        := $(PLATFORM_DIR)/filelists/$(RTL_FILELIST_NAME)
 CONSTRAINT_FILELIST := $(PLATFORM_DIR)/filelists/constraints.f
 IP_MANIFEST         := $(PLATFORM_DIR)/filelists/ips.f
@@ -26,11 +28,10 @@ APP_DIR             := $(ROOT_DIR)/app/$(APP)
 APP_BIN             ?= $(notdir $(APP_DIR)).bin
 MEM_INPUT           := $(APP_DIR)/$(APP_BIN)
 APP_KEY             := $(subst /,_,$(APP))
-MEM_COE             := $(PLATFORM_DIR)/memimage.coe
-BUILD_DIR           := $(PLATFORM_DIR)/build
+# The memory image belongs to the selected FPGA platform.  Keeping it next
+# to the platform project also matches the BRAM recipe and prepare_project.tcl.
+MEM_COE             := $(PROJECT_DIR)/memimage.coe
 REPORT_DIR          := $(PLATFORM_DIR)/reports
-
-export HW_TARGET
 
 # ---------------------------------------------------------------------
 # Vivado scripts
@@ -93,7 +94,7 @@ RTL_SOURCES += \
 	$(PLATFORM_DIR)/$(PLATFORM_TOP)
 
 
-XDC_SOURCES := $(shell find "$(PLATFORM_DIR)" \
+XDC_SOURCES ?= $(shell find "$(PLATFORM_DIR)" \
 	-type f -name '*.xdc' 2>/dev/null)
 
 
@@ -172,7 +173,7 @@ $(MEM_INPUT):
 
 
 $(MEM_STAMP): $(MEM_INPUT) $(COMMON_DIR)/init_mem.py
-	@mkdir -p "$(BUILD_DIR)"
+	@mkdir -p "$(BUILD_DIR)" "$(PROJECT_DIR)"
 	@rm -f "$(BUILD_DIR)"/.mem-*
 	@"$(PYTHON)" "$(COMMON_DIR)/init_mem.py" "$(MEM_INPUT)" "$(MEM_COE)"
 	@touch "$@"
@@ -278,6 +279,9 @@ bit: $(BITSTREAM)
 # Programming
 # ---------------------------------------------------------------------
 
+ifdef FLASH_TARGET
+flash: $(FLASH_TARGET)
+else
 flash: $(BITSTREAM)
 
 	"$(VIVADO)" \
@@ -287,6 +291,7 @@ flash: $(BITSTREAM)
 	"$(BITSTREAM)" \
 	"$(HW_SERVER)" \
 	"$(EXPECTED_DEVICE)"
+endif
 
 
 

@@ -8,6 +8,7 @@ Currently supported platforms:
 
 - Digilent Nexys A7
 - NetFPGA SUME
+- AMD Kria KR260
 
 Two FPGA prototyping flows are available:
 
@@ -43,7 +44,8 @@ proto/
 │   ├── build/                  generated: checkpoints and Make stamps
 │   └── reports/                generated: RS5.bit and .rpt reports
 │
-└── NetFPGA_SUME/               same layout as Nexys_A7 (sume.f, RS5_FPGA_Platform_SUME.sv)
+├── NetFPGA_SUME/               same layout as Nexys_A7 (sume.f, RS5_FPGA_Platform_SUME.sv)
+└── KRIA/                       KR260 PS/PL integration (kria.f, RS5_FPGA_Platform_KRIA.sv)
 ```
 
 Platform-specific files are kept inside their corresponding directories,
@@ -96,6 +98,17 @@ cd proto/NetFPGA_SUME
 cd proto/Nexys_A7
 ```
 
+### KR260
+
+```bash
+cd proto/KRIA
+```
+
+The project is generated automatically. Open `make monitor` first, then
+run `make run-ps APP=newlib/examples/hello` in another terminal. This
+resets the MPSoC and starts the USB and PMOD1 consoles using Vivado's XSDB.
+The [KR260 guide](KRIA/README.md) covers wiring, tool paths and UART tests.
+
 All following Make commands are executed from the selected platform
 directory.
 
@@ -121,7 +134,7 @@ is equivalent to:
 make APP=baremetal/benchmarks/coremark
 ```
 
-and performs the complete build up to the FPGA bitstream.
+and runs implementation and reports. Use `make bit` to generate a bitstream.
 
 A different application can be selected with `APP`:
 
@@ -220,17 +233,9 @@ contains the latest software changes.
 
 ## BRAM initialization
 
-The selected application binary is converted into:
-
-```text
-proto/memimage.coe
-```
-
-using:
-
-```text
-proto/init_mem.py
-```
+The script `common/init_mem.py` converts the selected application binary
+into `memimage.coe` next to the platform's Vivado project. The KR260 uses
+`KRIA/build/vivado/memimage.coe`.
 
 To generate the memory image explicitly:
 
@@ -253,8 +258,8 @@ make prepare
 This stage uses:
 
 ```text
-common/prepare_project.tcl
-common/ip_manage.tcl
+common/tcl/prepare_project.tcl
+common/tcl/ip_manage.tcl
 ```
 
 The project preparation script handles:
@@ -289,7 +294,7 @@ build/post_synth.dcp
 The corresponding shared script is:
 
 ```text
-common/synth.tcl
+common/tcl/synth.tcl
 ```
 
 ---
@@ -311,7 +316,7 @@ build/post_route.dcp
 The corresponding shared script is:
 
 ```text
-common/impl.tcl
+common/tcl/impl.tcl
 ```
 
 This stage performs the main implementation operations, including placement
@@ -332,28 +337,16 @@ make bit APP=newlib/examples/hello
 The generated bitstream is:
 
 ```text
-build/RS5.bit
+reports/RS5.bit
 ```
 
 The corresponding shared script is:
 
 ```text
-common/build.tcl
+common/tcl/build.tcl
 ```
 
-The default Make target is the bitstream build, so:
-
-```bash
-make APP=newlib/examples/hello
-```
-
-and:
-
-```bash
-make bit APP=newlib/examples/hello
-```
-
-perform the same final build target.
+The default target stops after implementation and reports.
 
 ---
 
@@ -365,11 +358,9 @@ To build the bitstream if necessary and program the FPGA:
 make flash APP=newlib/examples/hello
 ```
 
-Programming is performed by:
-
-```text
-common/program.tcl
-```
+On the KR260, `make flash` calls `run-ps`, which uses `KRIA/run_ps.tcl`
+to initialize the PS, load the bitstream and run the A53 UART bridge.
+Nexys A7 and SUME use `common/tcl/program.tcl`.
 
 Each platform Makefile defines the expected FPGA device.
 
@@ -486,9 +477,9 @@ to display the available commands.
 Main targets:
 
 ```text
-make            complete FPGA build (same as make bit)
+make            implementation and reports (same as make impl)
 make app        compile the selected application
-make mem        generate proto/memimage.coe
+make mem        generate memimage.coe beside the Vivado project
 make prepare    prepare the Vivado project and required IPs
 make synth      generate build/post_synth.dcp
 make impl       generate build/post_route.dcp
@@ -566,34 +557,12 @@ device is defined directly in the respective Makefile.
 
 ---
 
-## Shared memory image
-
-The file:
-
-```text
-proto/memimage.coe
-```
-
-is shared between the FPGA platforms.
-
-This means that builds for different boards use the same BRAM initialization
-file.
-
-When switching between platforms while also switching applications, avoid
-running conflicting builds simultaneously.
-
-If a platform was previously built using another memory image and there is
-any doubt about the current build state, clean the platform before
-rebuilding:
-
-```bash
-make clean
-make bit APP=<application>
-```
-
----
-
 # Manual Vivado flow
+
+The manual steps below describe Nexys A7 and SUME. For KR260, use
+`make prepare` to generate `build/vivado/RS5.xpr` for inspection and
+follow the [PS startup sequence](KRIA/README.md#how-the-board-starts)
+when programming.
 
 The FPGA flow can also be performed manually without using the platform
 Makefile.

@@ -210,6 +210,7 @@ RS5 supports FPGA prototyping on the following platforms:
 
 - Digilent Nexys A7
 - NetFPGA SUME
+- AMD Kria KR260
 
 Each platform has its own Vivado project, top-level RTL and Makefile under
 `proto/`, while the FPGA automation is shared between platforms.
@@ -229,6 +230,20 @@ cd proto/Nexys_A7
 ```bash
 cd proto/NetFPGA_SUME
 ```
+
+#### AMD Kria KR260
+
+```bash
+cd proto/KRIA
+make run-ps APP=newlib/examples/hello
+```
+
+Open `make monitor SERIAL=/dev/ttyUSB1` in a separate terminal before
+programming. The KR260 flow resets the MPSoC over JTAG and starts the
+UART bridge with Vivado's XSDB. See the [KR260 guide](proto/KRIA/README.md)
+for USB and PMOD1 wiring and echo tests.
+
+#### Common build commands
 
 The default application is `baremetal/benchmarks/coremark`. To build another application, use the
 `APP` variable.
