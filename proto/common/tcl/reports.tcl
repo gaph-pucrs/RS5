@@ -30,7 +30,9 @@ report_timing_summary \
 report_utilization \
     -file [file join $report_dir utilization.rpt]
 
-report_utilization -hierarchical -hierarchical_min_primitive_count 0 \
+# Keep the hierarchical report compatible with Vivado 2024.2 and newer.
+# The -hierarchical_min_primitive_count option is not available in 2024.2.
+report_utilization -hierarchical \
     -append -file [file join $report_dir utilization.rpt]
 
 report_power \
