@@ -47,3 +47,6 @@ riscof/riscv-arch-test
 .arch_stamp
 .mem_size_stamp
 app/baremetal/tests/vector-tests/build/
+*.rpt
+proto/**/build/
+proto/**/reports/
