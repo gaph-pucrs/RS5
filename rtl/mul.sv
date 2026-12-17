@@ -20,7 +20,11 @@ module mul
     input   logic        single_cycle_i,
 
     output  logic        hold_o,
-    output  logic [31:0] result_o
+    output  logic [31:0] result_o,
+    /* p[31], p[30] and the OR of p[29:0] of the product p, valid in the */
+    /* last cycle (AHBH) of a multiply that keeps the high half; used by */
+    /* the vector vsmul                                                  */
+    output  logic [ 2:0] round_o
 );
 
     typedef enum logic [4:0] {
@@ -141,5 +145,17 @@ module mul
     end
 
     assign result_o     = mac_result_partial[31:0];
+
+    /* p[15:0] only exists in ALBL; in AHBH, mac_result_r holds p[31:16] */
+    logic low_sticky_r;
+
+    always_ff @(posedge clk or negedge reset_n) begin
+        if (!reset_n)
+            low_sticky_r <= 1'b0;
+        else if (!should_stall && mul_state == ALBL)
+            low_sticky_r <= |mac_result_partial[15:0];
+    end
+
+    assign round_o = {mac_result_r[15], mac_result_r[14], (|mac_result_r[13:0]) || low_sticky_r};
 
 endmodule

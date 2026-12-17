@@ -13,6 +13,14 @@ endif
 ifeq ($(origin VLEN),command line)
 VERILATOR_FLAGS += -GVLEN=$(VLEN)
 endif
+ifeq ($(origin LLEN),command line)
+VERILATOR_FLAGS += -GLLEN=$(LLEN)
+endif
+ifeq ($(origin BUS_WIDTH),command line)
+VERILATOR_FLAGS += -GBUS_WIDTH=$(BUS_WIDTH)
+endif
+# Vector class parameters, e.g. VPARAMS="-GVDivEnable=0 -GVSlideEnable=0"
+VERILATOR_FLAGS += $(VPARAMS)
 ifeq ($(origin BIN_FILE),command line)
 VERILATOR_FLAGS += -GBIN_FILE=\"$(BIN_FILE)\"
 endif

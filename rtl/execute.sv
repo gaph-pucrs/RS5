@@ -42,14 +42,20 @@ module execute
     parameter int           LLEN         = 32,
     parameter int           BUS_WIDTH    = 32,
     parameter bit           BRANCHPRED   = 1'b1,
-    parameter bit           VLogicEnable          = 1'b1,
     parameter bit           VMinMaxEnable         = 1'b1,
     parameter bit           VMergeEnable          = 1'b1,
+    parameter bit           VCarryEnable          = 1'b1,
     parameter bit           VDivEnable            = 1'b1,
     parameter bit           VRedLogicEnable       = 1'b1,
     parameter bit           VRedMinMaxEnable      = 1'b1,
     parameter bit           VRedSumEnable         = 1'b1,
-    parameter bit           VMultiCycleReductions = 1'b0
+    parameter bit           VMaskBitsEnable       = 1'b1,
+    parameter bit           VSlideEnable          = 1'b1,
+    parameter bit           VGatherEnable         = 1'b1,
+    parameter bit           VFixedPointEnable     = 1'b1,
+    parameter bit           VIndexedMemEnable     = 1'b1,
+    parameter bit           VSegmentEnable        = 1'b1,
+    parameter bit           VMultiCycleReductions = 1'b1
 )
 (
     input   logic                   clk,
@@ -99,13 +105,15 @@ module execute
     input   logic [31:0]            mtvec_i,
     input   logic [31:0]            mepc_i,
     output  logic [31:0]            vtype_o,
-    output  logic [31:0]            vlen_o,
+    output  logic [31:0]            vl_csr_o,
     /* Not used without the vector unit */
     /* verilator lint_off UNUSEDSIGNAL */
     input   logic [1:0]             mstatus_vs_i,
     input   logic                   vstart_nonzero_i,
+    input   logic [1:0]             vxrm_i,
     /* verilator lint_on UNUSEDSIGNAL */
     output  logic                   vector_dirty_o,
+    output  logic                   vxsat_set_o,
     output  logic [31:0]            pc_irq_o,
     output  logic [31:0]            pc_exc_o,
 
@@ -475,7 +483,11 @@ module execute
             .mul_low_i        (mul_low),
             .hold_o           (hold_mul),
             .single_cycle_i   (1'b0),
-            .result_o         (mul_result)
+            .result_o         (mul_result),
+            /* The rounding bits of the vector vsmul */
+            /* verilator lint_off PINCONNECTEMPTY */
+            .round_o          ()
+            /* verilator lint_on PINCONNECTEMPTY */
         );
     end
     else begin : gen_zmmul_off
@@ -573,6 +585,12 @@ module execute
     logic        vector_wr_en;
     logic        hold_vector;
 
+    /* A fault-only-first vector load takes no trap for an access fault */
+    /* on an element other than 0: the vector unit trims vl instead      */
+    logic vector_fault_suppressed;
+    logic load_fault;
+    assign load_fault = exc_load_access_fault_i && !vector_fault_suppressed;
+
     if (VEnable) begin : v_gen_on
         /* Vector instructions trap when the vector state is Off, when vtype  */
         /* is illegal (vill) and the instruction depends on it, when the     */
@@ -600,13 +618,19 @@ module execute
             .VLEN                  (VLEN                 ),
             .LLEN                  (LLEN                 ),
             .BUS_WIDTH             (BUS_WIDTH            ),
-            .VLogicEnable          (VLogicEnable         ),
             .VMinMaxEnable         (VMinMaxEnable        ),
             .VMergeEnable          (VMergeEnable         ),
+            .VCarryEnable          (VCarryEnable         ),
             .VDivEnable            (VDivEnable           ),
             .VRedLogicEnable       (VRedLogicEnable      ),
             .VRedMinMaxEnable      (VRedMinMaxEnable     ),
             .VRedSumEnable         (VRedSumEnable        ),
+            .VMaskBitsEnable       (VMaskBitsEnable      ),
+            .VSlideEnable          (VSlideEnable         ),
+            .VGatherEnable         (VGatherEnable        ),
+            .VFixedPointEnable     (VFixedPointEnable    ),
+            .VIndexedMemEnable     (VIndexedMemEnable    ),
+            .VSegmentEnable        (VSegmentEnable       ),
             .VMultiCycleReductions (VMultiCycleReductions)
         ) vector (
             .clk                    (clk),
@@ -615,11 +639,12 @@ module execute
             .instruction_i          (instruction_i),
             .enable_i               (vector_enable),
             .vector_operation_i     (ctrl_i.vector_op),
+            .vctrl_i                (ctrl_i.vctrl),
             .op1_scalar_i           (rs1_data_i),
             .op2_scalar_i           (rs2_data_i),
             .hold_o                 (hold_vector),
             .vtype_o                (vtype_o),
-            .vlen_o                 (vlen_o),
+            .vl_csr_o               (vl_csr_o),
             .vill_o                 (vector_vill),
             .illegal_cfg_o          (vector_illegal_cfg),
             .mem_address_o          (mem_address_vector),
@@ -628,13 +653,19 @@ module execute
             .mem_write_data_o       (mem_write_data_vector),
             .mem_read_data_i        (mem_read_data_i),
             .res_scalar_o           (vector_scalar_result),
-            .wr_en_scalar_o         (vector_wr_en)
+            .wr_en_scalar_o         (vector_wr_en),
+            .vxrm_i                 (vxrm_i),
+            .vxsat_set_o            (vxsat_set_o),
+            .load_fault_i           (exc_load_access_fault_i),
+            .load_fault_suppressed_o(vector_fault_suppressed)
         );
     end
     else begin : v_gen_off
         assign exc_ilegal_vector = 1'b0;
         assign vector_enable     = 1'b0;
+        assign vector_fault_suppressed = 1'b0;
         assign vector_dirty_o    = 1'b0;
+        assign vxsat_set_o       = 1'b0;
         assign hold_vector  = '0;
         assign vector_wr_en = '0;
         assign vector_scalar_result     = '0;
@@ -642,8 +673,8 @@ module execute
         assign mem_read_enable_vector   = '0;
         assign mem_write_enable_vector  = '0;
         assign mem_write_data_vector    = '0;
-        assign vtype_o = '0;
-        assign vlen_o  = '0;
+        assign vtype_o  = '0;
+        assign vl_csr_o = '0;
     end
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -959,7 +990,7 @@ module execute
 // Output Registers
 ////////////////////////////////////////////////////////////////////////////////
 
-    assign hold_o = (hold_div || hold_mul  || hold_xkyber || hold_vector || atomic_hold) && !exc_load_access_fault_i;
+    assign hold_o = (hold_div || hold_mul  || hold_xkyber || hold_vector || atomic_hold) && !load_fault;
 
     wb_ctrl_t wb_ctrl_next;
     always_comb begin
@@ -1072,7 +1103,7 @@ module execute
     assign raise_exception = (
         ctrl_i.exc_inst_access_fault ||
         ctrl_i.exc_ilegal_inst ||
-        exc_load_access_fault_i ||
+        load_fault ||
         illegal_mret ||
         ctrl_i.is_ecall || ctrl_i.is_ebreak ||
         exc_ilegal_csr_inst ||
@@ -1097,7 +1128,7 @@ module execute
     assign interrupt_ack_o = interrupt_ack && !stall;
 
     always_comb begin
-        if (exc_load_access_fault_i)    /* Highest priority because it happened last cycle */
+        if (load_fault)    /* Highest priority because it happened last cycle */
             exception_code_o  = mem_store_access ? STORE_AMO_ACCESS_FAULT : LOAD_ACCESS_FAULT;
         else if (ctrl_i.exc_inst_access_fault)
             exception_code_o  = INSTRUCTION_ACCESS_FAULT;
@@ -1125,6 +1156,6 @@ module execute
             pc_r <= pc_i;
     end
 
-    assign pc_exc_o = exc_load_access_fault_i ? pc_r : pc_i;
+    assign pc_exc_o = load_fault ? pc_r : pc_i;
 
 endmodule

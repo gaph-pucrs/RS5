@@ -196,11 +196,11 @@ void TEST_CASE10(void) {
 // 8 (EMUL = 16)
 
 void TEST_CASE11(void) {
-  // VSET(16, e8, m4);
-  // asm volatile("vle16.v v8, (%0)" ::"r"(&ALIGNED_I16[0]));
-  // VCMP_U16(11, v8, 0x05e0, 0xbbd3, 0x3840, 0x8cd1, 0x9384, 0x7548, 0x3489,
-  //          0x9388, 0x8188, 0x11ae, 0x5808, 0x4891, 0x4902, 0x8759, 0x1111,
-  //          0x1989);
+  VSET(16, e8, m4);
+  asm volatile("vle16.v v8, (%0)" ::"r"(&ALIGNED_I16[0]));
+  VCMP_U16(11, v8, 0x05e0, 0xbbd3, 0x3840, 0x8cd1, 0x9384, 0x7548, 0x3489,
+           0x9388, 0x8188, 0x11ae, 0x5808, 0x4891, 0x4902, 0x8759, 0x1111,
+           0x1989);
 }
 
 //******Checking functionality with different values of vl******//

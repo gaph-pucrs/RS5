@@ -331,6 +331,22 @@ static inline uint32_t red_reference(red_op_t op, unsigned sew, int masked) {
     printf("PASSED.\n");                                                              \
   } while (0)
 
+// vcpop: MPOP_SAVE right before it keeps the source mask register, v0 and vl;
+// the reference is the number of active set bits below that vl
+#define MPOP_SAVE(vs2)                                                                \
+  do {                                                                                \
+    chk_vl = current_vl();                                                            \
+    asm volatile("vs1r.v " #vs2 ", (%0)" ::"r"(chk_src1) : "memory");                 \
+    asm volatile("vs1r.v v0, (%0)" ::"r"(chk_v0) : "memory");                         \
+  } while (0)
+
+static inline uint32_t mpop_reference(int masked) {
+  uint32_t count = 0;
+  for (unsigned long i = 0; i < chk_vl; i++)
+    count += chk_bit(chk_src1, i) && (!masked || chk_bit(chk_v0, i));
+  return count;
+}
+
 // Mask-producing compares: CMP_SAVE keeps the old destination before the
 // compare and CMP_VL takes its vl right after it. VMCMP_MASK then checks the
 // golden bits (written for 8 * nbytes elements) below that vl and the old
@@ -368,6 +384,363 @@ static inline uint32_t red_reference(red_op_t op, unsigned sew, int masked) {
     for (unsigned long i = 0; i < sld_n; i++) {                                       \
       int sld_last = (i == chk_vl - 1) && (!(masked) || chk_bit(chk_v0, i));          \
       T exp = sld_last ? (T)(scalar) : sld_golden[i];                                 \
+      if (((T *)chk_got)[i] != exp) {                                                 \
+        printf("Index %d FAILED. Got %x, expected %x.\n", i, ((T *)chk_got)[i], exp); \
+        num_failed++;                                                                 \
+        return;                                                                       \
+      }                                                                               \
+    }                                                                                 \
+    printf("PASSED.\n");                                                              \
+  } while (0)
+
+// VLMAX of the current vtype
+static inline unsigned long current_vlmax(void) {
+  unsigned long vtype;
+  asm volatile ("csrr %[T], vtype" : [T] "=r" (vtype));
+  unsigned long elems = current_vlenb() * 8 / (8ul << ((vtype >> 3) & 7));
+  unsigned long vlmul = vtype & 7;
+  if (vlmul < 4)
+    return elems << vlmul;
+  return elems >> (8 - vlmul);
+}
+
+// vslidedown: like VCMP, with the golden vector written for VLEN = 512, but
+// an active element whose source is at or above VLMAX (i + off >= VLMAX) is
+// 0. Checked up to the current vl, at the vtype of the slide.
+#define VSLIDEDOWN_CMP(casenum, T, sew, vd, off, masked, golden...)                   \
+  do {                                                                                \
+    T sld_golden[] = {golden};                                                        \
+    unsigned long sld_vlmax = current_vlmax();                                        \
+    unsigned long sld_n = min_vl(sizeof(sld_golden) / sizeof(T));                     \
+    asm volatile("vs1r.v v0, (%0)" ::"r"(chk_v0) : "memory");                         \
+    asm volatile("vse" #sew ".v " #vd ", (%0)" ::"r"(chk_got) : "memory");            \
+    printf("Checking the results of the test case %d:\n", casenum);                   \
+    for (unsigned long i = 0; i < sld_n; i++) {                                       \
+      int sld_active = !(masked) || chk_bit(chk_v0, i);                               \
+      int sld_out = (off) >= sld_vlmax || i >= sld_vlmax - (off);                     \
+      T exp = (sld_active && sld_out) ? (T)0 : sld_golden[i];                         \
+      if (((T *)chk_got)[i] != exp) {                                                 \
+        printf("Index %d FAILED. Got %x, expected %x.\n", i, ((T *)chk_got)[i], exp); \
+        num_failed++;                                                                 \
+        return;                                                                       \
+      }                                                                               \
+    }                                                                                 \
+    printf("PASSED.\n");                                                              \
+  } while (0)
+
+// Whole register groups, at any VLEN, for the slides, gathers and vcompress.
+// VGROUP_PREP, at the LMUL of the instruction, fills the vd and vs2 groups
+// (the whole register when LMUL < 1) and v0 with fixed patterns and keeps a
+// copy of the groups, vs2 last, so that with vd = vs2 both copies hold the
+// source. VGROUP_INDEX then fills the index group (vs1) of a vrgather.vv or
+// vrgatherei16.vv and keeps its copy. VGROUP_CMP, right after the
+// instruction, checks every element up to VLMAX: the active body elements
+// against vgroup_reference, and the masked-off and tail elements against the
+// old vd. GATHER_X is vrgather.vx and .vi, with the index in off.
+// COMPRESS takes its mask from the copy of v0, or from VGROUP_MASK.
+typedef enum { SLIDE_UP, SLIDE_DOWN, SLIDE_1UP, SLIDE_1DOWN,
+               GATHER, GATHER_EI16, GATHER_X, COMPRESS } vgroup_op_t;
+
+static uint8_t vgroup_src_pattern[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t vgroup_old_pattern[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t vgroup_mask_pattern[VREG_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t vgroup_src[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t vgroup_old[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t vgroup_index[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+static uint8_t vgroup_mask[VREG_MAX_BYTES] __attribute__((aligned(64)));
+// vcompress: the source element of each element of vd below the count of
+// active mask bits
+static uint16_t vgroup_compress_src[VREG_GROUP_MAX_BYTES];
+static unsigned long vgroup_compress_count;
+
+static inline void vgroup_patterns(void) {
+  for (unsigned long i = 0; i < VREG_GROUP_MAX_BYTES; i++) {
+    vgroup_src_pattern[i] = (uint8_t)(5 * i + 1);
+    vgroup_old_pattern[i] = (uint8_t)(0xA5 ^ (3 * i));
+  }
+  for (unsigned long i = 0; i < VREG_MAX_BYTES; i++)
+    vgroup_mask_pattern[i] = (uint8_t)(0x5B * (i + 1));
+}
+
+#define VGROUP_PREP(lmul, vd, vs2)                                                    \
+  do {                                                                                \
+    vgroup_patterns();                                                                \
+    asm volatile("vsetvli t0, %0, e8, m1, ta, ma" ::"r"(-1) : "t0");                  \
+    asm volatile("vle8.v v0, (%0)" ::"r"(vgroup_mask_pattern) : "memory");            \
+    asm volatile("vs1r.v v0, (%0)" ::"r"(chk_v0) : "memory");                         \
+    asm volatile("vl1re8.v " #vd ", (%0)" ::"r"(vgroup_old_pattern) : "memory");      \
+    asm volatile("vl1re8.v " #vs2 ", (%0)" ::"r"(vgroup_src_pattern) : "memory");     \
+    asm volatile("vsetvli t0, %0, e8, " #lmul ", ta, ma" ::"r"(-1) : "t0");           \
+    asm volatile("vle8.v " #vd ", (%0)" ::"r"(vgroup_old_pattern) : "memory");        \
+    asm volatile("vle8.v " #vs2 ", (%0)" ::"r"(vgroup_src_pattern) : "memory");       \
+    asm volatile("vse8.v " #vs2 ", (%0)" ::"r"(vgroup_src) : "memory");               \
+    asm volatile("vse8.v " #vd ", (%0)" ::"r"(vgroup_old) : "memory");                \
+  } while (0)
+
+// Index i of a gather, of EEW isew: (7i + 3) mod (3 VLMAX / 2 + 1), so that
+// about one in three is at or above VLMAX, and every eighth the largest
+// index of the EEW
+static inline void vgroup_indices(unsigned isew, unsigned long vlmax) {
+  uint32_t largest = (isew == 32) ? 0xffffffffu : ((1u << isew) - 1);
+  for (unsigned long i = 0; i < vlmax; i++) {
+    uint32_t idx = (uint32_t)((7 * i + 3) % (vlmax + vlmax / 2 + 1));
+    if (i % 8 == 5)
+      idx = largest;
+    for (unsigned b = 0; b < isew / 8; b++)
+      vgroup_index[i * (isew / 8) + b] = (uint8_t)(idx >> (8 * b));
+  }
+}
+
+// The index group at EEW isew and EMUL ilmul, for data at SEW sew and LMUL
+// lmul (VLMAX indices)
+#define VGROUP_INDEX(sew, lmul, isew, ilmul, vs1)                                     \
+  do {                                                                                \
+    unsigned long vgroup_vlmax;                                                       \
+    asm volatile("vsetvli %0, %1, e" #sew ", " #lmul ", ta, ma"                       \
+                 : "=r"(vgroup_vlmax) : "r"(-1));                                     \
+    vgroup_indices(isew, vgroup_vlmax);                                               \
+    asm volatile("vsetvli t0, %0, e" #isew ", " #ilmul ", ta, ma" ::"r"(-1) : "t0");  \
+    asm volatile("vle" #isew ".v " #vs1 ", (%0)" ::"r"(vgroup_index) : "memory");     \
+  } while (0)
+
+// The mask of a vcompress in vs1, every byte set to mask_byte, and kept as
+// the copy of v0
+#define VGROUP_MASK(vs1, mask_byte)                                                   \
+  do {                                                                                \
+    for (unsigned long b = 0; b < VREG_MAX_BYTES; b++)                                \
+      vgroup_mask[b] = (uint8_t)(mask_byte);                                          \
+    asm volatile("vl1re8.v " #vs1 ", (%0)" ::"r"(vgroup_mask) : "memory");            \
+    for (unsigned long b = 0; b < VREG_MAX_BYTES; b++)                                \
+      chk_v0[b] = vgroup_mask[b];                                                     \
+  } while (0)
+
+static inline void vgroup_compress_sources(void) {
+  vgroup_compress_count = 0;
+  for (unsigned long k = 0; k < chk_vl; k++)
+    if (chk_bit(chk_v0, k))
+      vgroup_compress_src[vgroup_compress_count++] = (uint16_t)k;
+}
+
+// Element i of vd after the instruction, with chk_vl its vl
+static inline uint32_t vgroup_reference(vgroup_op_t op, unsigned sew, unsigned long i,
+                                        unsigned long vlmax, unsigned long off,
+                                        uint32_t scalar, int masked) {
+  uint32_t mask = (sew == 32) ? 0xffffffffu : ((1u << sew) - 1);
+  unsigned long idx;
+  if (i >= chk_vl || (masked && !chk_bit(chk_v0, i)))
+    return chk_elem(vgroup_old, i, sew);
+  switch (op) {
+    case SLIDE_UP:
+      if (i < off)
+        return chk_elem(vgroup_old, i, sew);
+      return chk_elem(vgroup_src, i - off, sew);
+    case SLIDE_DOWN:
+      if (off < vlmax && i < vlmax - off)
+        return chk_elem(vgroup_src, i + off, sew);
+      return 0;
+    case SLIDE_1UP:
+      if (i == 0)
+        return scalar & mask;
+      return chk_elem(vgroup_src, i - 1, sew);
+    case SLIDE_1DOWN:
+      if (i == chk_vl - 1)
+        return scalar & mask;
+      return chk_elem(vgroup_src, i + 1, sew);
+    case COMPRESS:
+      if (i < vgroup_compress_count)
+        return chk_elem(vgroup_src, vgroup_compress_src[i], sew);
+      return chk_elem(vgroup_old, i, sew);
+    default:
+      if (op == GATHER_X)
+        idx = off;
+      else if (op == GATHER_EI16)
+        idx = chk_elem(vgroup_index, i, 16);
+      else
+        idx = chk_elem(vgroup_index, i, sew);
+      if (idx >= vlmax)
+        return 0;
+      return chk_elem(vgroup_src, idx, sew);
+  }
+}
+
+#define VGROUP_CMP(casenum, op, sew, lmul, vd, off, scalar, masked)                   \
+  do {                                                                                \
+    chk_vl = current_vl();                                                            \
+    unsigned long vgroup_vlmax = current_vlmax();                                     \
+    vgroup_compress_sources();                                                        \
+    asm volatile("vsetvli t0, %0, e8, " #lmul ", ta, ma" ::"r"(-1) : "t0");           \
+    asm volatile("vse8.v " #vd ", (%0)" ::"r"(chk_got) : "memory");                   \
+    printf("Checking the results of the test case %d:\n", casenum);                   \
+    for (unsigned long i = 0; i < vgroup_vlmax; i++) {                                \
+      uint32_t exp = vgroup_reference(op, sew, i, vgroup_vlmax, off, scalar, masked); \
+      if (chk_elem(chk_got, i, sew) != exp) {                                         \
+        printf("Index %d FAILED. Got %x, expected %x.\n", i, chk_elem(chk_got, i, sew), exp); \
+        num_failed++;                                                                 \
+        return;                                                                       \
+      }                                                                               \
+    }                                                                                 \
+    printf("PASSED.\n");                                                              \
+  } while (0)
+
+// Fixed point over register groups, at any VLEN. VFIX_PREP fills vd, vs2 and
+// v0 as VGROUP_PREP does, and the vs1 group with a second pattern. VFIX_RUN
+// clears vxsat, runs the instruction and reads vxsat right after it, so that
+// the read comes in the cycle after the instruction. VFIX_CMP checks every
+// element up to VLMAX, as VGROUP_CMP does, against vfix_reference with the
+// rounding mode vxrm (0 rnu, 1 rne, 2 rdn, 3 rod), and the vxsat read by
+// VFIX_RUN against the saturation of the active body elements. With
+// scalar_form, the second operand is scalar (x[rs1], or the immediate
+// sign-extended) truncated to SEW instead of the vs1 element. The narrowing
+// vnclipu and vnclip read vs2 at 2*SEW, filled by VFIX_PREP_WIDE at 2*LMUL.
+typedef enum { FIX_SADDU, FIX_SADD, FIX_SSUBU, FIX_SSUB,
+               FIX_AADDU, FIX_AADD, FIX_ASUBU, FIX_ASUB,
+               FIX_SSRL, FIX_SSRA, FIX_NCLIPU, FIX_NCLIP, FIX_SMUL } vfix_op_t;
+
+static uint8_t vfix_src1[VREG_GROUP_MAX_BYTES] __attribute__((aligned(64)));
+
+static inline uint32_t vfix_mask(unsigned sew) {
+  return (sew == 32) ? 0xffffffffu : ((1u << sew) - 1);
+}
+
+static inline int vfix_narrowing(vfix_op_t op) { return op == FIX_NCLIPU || op == FIX_NCLIP; }
+
+// v >> d rounded by vxrm, as roundoff in the spec; v shifts arithmetically
+static inline int64_t vfix_roundoff(int64_t v, unsigned d, unsigned vxrm) {
+  if (d == 0)
+    return v;
+  int64_t bit_d  = (v >> d) & 1;
+  int64_t bit_d1 = (v >> (d - 1)) & 1;
+  int64_t sticky = (d > 1) && ((v & ((1ll << (d - 1)) - 1)) != 0);
+  int64_t r;
+  switch (vxrm) {
+    case 0:  r = bit_d1; break;
+    case 1:  r = bit_d1 & (sticky | bit_d); break;
+    case 2:  r = 0; break;
+    default: r = !bit_d & (bit_d1 | sticky); break;
+  }
+  return (v >> d) + r;
+}
+
+// Element of vd from the vs2 element a (2*SEW bits for vnclipu and vnclip)
+// and the second operand b, both zero-extended; *sat is set when the result
+// saturates. The shifts take the shift amount from the low log2(SEW) bits
+// of b, log2(2*SEW) for vnclipu and vnclip.
+static inline uint32_t vfix_reference(vfix_op_t op, unsigned sew, uint32_t a, uint32_t b,
+                                      unsigned vxrm, int *sat) {
+  unsigned asew = vfix_narrowing(op) ? 2 * sew : sew;
+  int64_t smax = (1ll << (sew - 1)) - 1;
+  int64_t smin = -(1ll << (sew - 1));
+  int64_t sa = chk_signed(a, asew);
+  int64_t sb = chk_signed(b, sew);
+  unsigned shamt = b & (asew - 1);
+  int64_t v;
+  *sat = 0;
+  switch (op) {
+    case FIX_SADDU:
+      v = (int64_t)a + b;
+      if (v > (int64_t)vfix_mask(sew)) { *sat = 1; v = vfix_mask(sew); }
+      break;
+    case FIX_SSUBU:
+      v = (int64_t)a - b;
+      // Sail 0.12 clips vssubu to 0 without setting vxsat (RVV 1.0 sets it)
+      if (v < 0) { SKIP_ON_SAIL(*sat = 1); v = 0; }
+      break;
+    case FIX_SADD:  v = sa + sb; break;
+    case FIX_SSUB:  v = sa - sb; break;
+    case FIX_AADDU: v = vfix_roundoff((int64_t)a + b, 1, vxrm); break;
+    case FIX_AADD:  v = vfix_roundoff(sa + sb, 1, vxrm); break;
+    case FIX_ASUBU: v = vfix_roundoff((int64_t)a - b, 1, vxrm); break;
+    case FIX_ASUB:  v = vfix_roundoff(sa - sb, 1, vxrm); break;
+    case FIX_SSRL:  v = vfix_roundoff(a, shamt, vxrm); break;
+    case FIX_SSRA:  v = vfix_roundoff(sa, shamt, vxrm); break;
+    case FIX_NCLIPU:
+      v = vfix_roundoff(a, shamt, vxrm);
+      if (v > (int64_t)vfix_mask(sew)) { *sat = 1; v = vfix_mask(sew); }
+      break;
+    case FIX_NCLIP: v = vfix_roundoff(sa, shamt, vxrm); break;
+    default:        v = vfix_roundoff(sa * sb, sew - 1, vxrm); break;
+  }
+  if (op == FIX_SADD || op == FIX_SSUB || op == FIX_NCLIP || op == FIX_SMUL) {
+    if (v > smax) { *sat = 1; v = smax; }
+    if (v < smin) { *sat = 1; v = smin; }
+  }
+  return (uint32_t)v & vfix_mask(sew);
+}
+
+#define VFIX_PREP(lmul, vd, vs2, vs1)                                                 \
+  do {                                                                                \
+    VGROUP_PREP(lmul, vd, vs2);                                                       \
+    for (unsigned long i = 0; i < VREG_GROUP_MAX_BYTES; i++)                          \
+      vfix_src1[i] = (uint8_t)(0x3B * i + 0x80);                                      \
+    asm volatile("vsetvli t0, %0, e8, m1, ta, ma" ::"r"(-1) : "t0");                  \
+    asm volatile("vl1re8.v " #vs1 ", (%0)" ::"r"(vfix_src1) : "memory");              \
+    asm volatile("vsetvli t0, %0, e8, " #lmul ", ta, ma" ::"r"(-1) : "t0");           \
+    asm volatile("vle8.v " #vs1 ", (%0)" ::"r"(vfix_src1) : "memory");                \
+  } while (0)
+
+// vnclipu and vnclip: vs2 at 2*SEW, of EMUL wlmul = 2*LMUL
+#define VFIX_PREP_WIDE(lmul, wlmul, vd, vs2, vs1)                                     \
+  do {                                                                                \
+    VFIX_PREP(lmul, vd, vs2, vs1);                                                    \
+    asm volatile("vsetvli t0, %0, e8, " #wlmul ", ta, ma" ::"r"(-1) : "t0");          \
+    asm volatile("vle8.v " #vs2 ", (%0)" ::"r"(vgroup_src_pattern) : "memory");       \
+    asm volatile("vse8.v " #vs2 ", (%0)" ::"r"(vgroup_src) : "memory");               \
+  } while (0)
+
+#define VFIX_RUN(got_vxsat, insn, ...)                                                \
+  asm volatile("csrwi vxsat, 0\n\t" insn "\n\tcsrr %0, vxsat"                         \
+               : "=r"(got_vxsat) : __VA_ARGS__)
+
+#define VFIX_CMP(casenum, op, sew, lmul, vd, scalar_form, scalar, masked, vxrm, got_vxsat) \
+  do {                                                                                \
+    chk_vl = current_vl();                                                            \
+    unsigned long vfix_vlmax = current_vlmax();                                       \
+    unsigned long vfix_sat = 0;                                                       \
+    asm volatile("vsetvli t0, %0, e8, " #lmul ", ta, ma" ::"r"(-1) : "t0");           \
+    asm volatile("vse8.v " #vd ", (%0)" ::"r"(chk_got) : "memory");                   \
+    printf("Checking the results of the test case %d:\n", casenum);                   \
+    for (unsigned long i = 0; i < vfix_vlmax; i++) {                                  \
+      uint32_t exp = chk_elem(vgroup_old, i, sew);                                    \
+      if (i < chk_vl && (!(masked) || chk_bit(chk_v0, i))) {                          \
+        int sat;                                                                      \
+        uint32_t b = chk_elem(vfix_src1, i, sew);                                     \
+        if (scalar_form)                                                              \
+          b = (uint32_t)(scalar) & vfix_mask(sew);                                    \
+        uint32_t a = chk_elem(vgroup_src, i, vfix_narrowing(op) ? 2 * (sew) : (sew));  \
+        exp = vfix_reference(op, sew, a, b, vxrm, &sat);                              \
+        vfix_sat |= sat;                                                              \
+      }                                                                               \
+      if (chk_elem(chk_got, i, sew) != exp) {                                         \
+        printf("Index %d FAILED. Got %x, expected %x.\n", i, chk_elem(chk_got, i, sew), exp); \
+        num_failed++;                                                                 \
+        return;                                                                       \
+      }                                                                               \
+    }                                                                                 \
+    if ((got_vxsat) != vfix_sat) {                                                    \
+      printf("FAILED. Got vxsat = %lx, expected vxsat = %lx.\n", (unsigned long)(got_vxsat), vfix_sat); \
+      num_failed++;                                                                   \
+      return;                                                                         \
+    }                                                                                 \
+    printf("PASSED.\n");                                                              \
+  } while (0)
+
+// vrgather.vv and vrgatherei16.vv: like VCMP, with the golden vector written
+// for a VLEN where every index is below VLMAX, but an active element whose
+// index (vs1, of EEW isew) is at or above VLMAX is 0. Checked up to the
+// current vl.
+#define VRGATHER_CMP(casenum, T, sew, vd, vs1, isew, masked, golden...)               \
+  do {                                                                                \
+    T gat_golden[] = {golden};                                                        \
+    unsigned long gat_vlmax = current_vlmax();                                        \
+    unsigned long gat_n = min_vl(sizeof(gat_golden) / sizeof(T));                     \
+    asm volatile("vs1r.v v0, (%0)" ::"r"(chk_v0) : "memory");                         \
+    asm volatile("vse" #sew ".v " #vd ", (%0)" ::"r"(chk_got) : "memory");            \
+    asm volatile("vse" #isew ".v " #vs1 ", (%0)" ::"r"(chk_src2) : "memory");         \
+    printf("Checking the results of the test case %d:\n", casenum);                   \
+    for (unsigned long i = 0; i < gat_n; i++) {                                       \
+      int gat_active = !(masked) || chk_bit(chk_v0, i);                               \
+      int gat_out = chk_elem(chk_src2, i, isew) >= gat_vlmax;                         \
+      T exp = (gat_active && gat_out) ? (T)0 : gat_golden[i];                         \
       if (((T *)chk_got)[i] != exp) {                                                 \
         printf("Index %d FAILED. Got %x, expected %x.\n", i, ((T *)chk_got)[i], exp); \
         num_failed++;                                                                 \
@@ -446,6 +819,39 @@ static inline uint32_t red_reference(red_op_t op, unsigned sew, int masked) {
     const uint32_t scalar = 0;                                                                    \
     asm volatile("vand.vx "#register", "#register", %[A]" ::[A] "r"(scalar));                                       \
   } while(0)
+// vcompress: like VCMP, with the golden vector written for a larger VLEN,
+// but the elements of vd from the count of active bits of the mask register
+// vmask below chk_vl (CMP_VL() right after the vcompress) on keep old, the
+// value vd had before it. Checked up to the current vl.
+#define VCOMPRESS_CMP(casenum, T, sew, vd, vmask, old, golden...)                     \
+  do {                                                                                \
+    T cpr_golden[] = {golden};                                                        \
+    unsigned long cpr_n = min_vl(sizeof(cpr_golden) / sizeof(T));                     \
+    unsigned long cpr_count = 0;                                                      \
+    asm volatile("vs1r.v " #vmask ", (%0)" ::"r"(chk_v0) : "memory");                 \
+    asm volatile("vse" #sew ".v " #vd ", (%0)" ::"r"(chk_got) : "memory");            \
+    for (unsigned long k = 0; k < chk_vl; k++)                                        \
+      cpr_count += chk_bit(chk_v0, k);                                                \
+    printf("Checking the results of the test case %d:\n", casenum);                   \
+    for (unsigned long i = 0; i < cpr_n; i++) {                                       \
+      T exp = (i < cpr_count) ? cpr_golden[i] : (T)(old);                             \
+      if (((T *)chk_got)[i] != exp) {                                                 \
+        printf("Index %d FAILED. Got %x, expected %x.\n", i, ((T *)chk_got)[i], exp); \
+        num_failed++;                                                                 \
+        return;                                                                       \
+      }                                                                               \
+    }                                                                                 \
+    printf("PASSED.\n");                                                              \
+  } while (0)
+
+// Macro to set every element below vl to all ones
+#define VCLEAR_AT_ONE(register)                                                   \
+  do {                                                                            \
+    MEMORY_BARRIER;                                                               \
+    const uint32_t scalar = 0xffffffff;                                           \
+    asm volatile("vor.vx "#register", "#register", %[A]" ::[A] "r"(scalar));      \
+  } while(0)
+
 // Macro to initialize a vector with progressive values from a counter
 #define INIT_MEM_CNT(vec_name, size) \
   counter = 0;                          \

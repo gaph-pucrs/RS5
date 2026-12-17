@@ -42,10 +42,17 @@ module decode
     parameter bit           VLogicEnable     = 1'b1,
     parameter bit           VMinMaxEnable    = 1'b1,
     parameter bit           VMergeEnable     = 1'b1,
+    parameter bit           VCarryEnable     = 1'b1,
     parameter bit           VDivEnable       = 1'b1,
     parameter bit           VRedLogicEnable  = 1'b1,
     parameter bit           VRedMinMaxEnable = 1'b1,
-    parameter bit           VRedSumEnable    = 1'b1
+    parameter bit           VRedSumEnable    = 1'b1,
+    parameter bit           VMaskBitsEnable  = 1'b1,
+    parameter bit           VSlideEnable     = 1'b1,
+    parameter bit           VGatherEnable    = 1'b1,
+    parameter bit           VFixedPointEnable = 1'b1,
+    parameter bit           VIndexedMemEnable = 1'b1,
+    parameter bit           VSegmentEnable    = 1'b1
 )
 (
     input   logic           clk,
@@ -352,28 +359,38 @@ module decode
     iTypeVector_e vector_operation;
     logic         vector_invalid;
     logic         vector_uses_vtype;
+    vector_ctrl_t vector_ctrl;
 
     if (VEnable) begin : v_enable_decode_gen_on
         vectorDecode #(
             .VLogicEnable     (VLogicEnable),
             .VMinMaxEnable    (VMinMaxEnable),
             .VMergeEnable     (VMergeEnable),
+            .VCarryEnable     (VCarryEnable),
             .VDivEnable       (VDivEnable),
             .VRedLogicEnable  (VRedLogicEnable),
             .VRedMinMaxEnable (VRedMinMaxEnable),
-            .VRedSumEnable    (VRedSumEnable)
+            .VRedSumEnable    (VRedSumEnable),
+            .VMaskBitsEnable  (VMaskBitsEnable),
+            .VSlideEnable     (VSlideEnable),
+            .VGatherEnable    (VGatherEnable),
+            .VFixedPointEnable(VFixedPointEnable),
+            .VIndexedMemEnable(VIndexedMemEnable),
+            .VSegmentEnable   (VSegmentEnable   )
         ) vectorDecode1 (
             .instruction_i           (instruction_i),
             .instruction_operation_i (instruction_operation),
             .vector_operation_o      (vector_operation),
             .vector_invalid_o        (vector_invalid),
-            .vector_uses_vtype_o     (vector_uses_vtype)
+            .vector_uses_vtype_o     (vector_uses_vtype),
+            .vector_ctrl_o           (vector_ctrl)
         );
     end
     else begin : v_enable_decode_gen_off
         assign vector_operation  = VNOP;
         assign vector_invalid    = 1'b0;
         assign vector_uses_vtype = 1'b0;
+        assign vector_ctrl       = '0;
     end
 
 //////////////////////////////////////////////////////////////////////////////
@@ -808,6 +825,7 @@ module decode
 
         ctrl.amo_op          = amo_op_next;
         ctrl.vector_op       = vector_operation;
+        ctrl.vctrl           = vector_ctrl;
 
         // SHA2 sub-op
         unique case (instruction_operation)

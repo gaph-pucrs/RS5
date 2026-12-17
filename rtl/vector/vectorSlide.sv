@@ -11,8 +11,6 @@
 
 `include "../RS5_pkg.sv"
 
-/* verilator lint_off WIDTHEXPAND */
-/* verilator lint_off WIDTHTRUNC */
 module vectorSlide
     import RS5_pkg::*;
 #(
@@ -20,195 +18,109 @@ module vectorSlide
 ) (
     input  logic                        clk,
     input  logic                        reset_n,
-    input  logic                        stall,
 
-    input  iTypeVector_e                vector_operation_i,
-    input  logic [VLEN-1:0]             first_operand,
-    input  logic [31:0]                 second_operand,
-    input  logic [31:0]                 scalar_operand,
-    input  logic [3:0]                  cycle_count,
-    input  vew_e                        vsew,
-    input  vlmul_e                      vlmul,
-    input  logic[$bits(VLEN)-1:0]       vl,
-    input  logic[$bits(VLEN)-1:0]       vl_next,
+    /* vslideup and vslide1up; vslidedown and vslide1down otherwise */
+    input  logic                        slide_up_i,
+    /* vslide1up and vslide1down write the scalar to one element */
+    input  logic                        slide1_i,
+    /* The byte shift and the offset in registers, and the destination register */
+    input  logic [$clog2(VLEN/8)-1:0]   shift_i,
+    input  logic [5:0]                  offset_regs_i,
+    input  logic [3:0]                  dest_reg_i,
+    /* The lower-numbered source register and the next one */
+    input  logic [VLEN-1:0]             lower_i,
+    input  logic [VLEN-1:0]             upper_i,
+    input  logic [31:0]                 scalar_i,
+    input  vew_e                        vsew_i,
+    input  vlmul_e                      vlmul_i,
+    /* Elements below vl in the destination register, and in the next ones */
+    input  logic [$clog2(VLEN):0]       vl_i,
+    input  logic [$clog2(VLEN):0]       vl_next_i,
 
     output logic [VLEN-1:0]             result_o
 );
 
-    logic [VLEN-1:0] result_slide1up;
-    logic [VLEN-1:0] result_slide1down;
+    localparam int VLENB = VLEN/8;
 
-    // *********************************
-    // Slide Down
-    // *********************************
+    /* A count of bytes, from 0 to VLENB */
+    typedef logic [$clog2(VLENB):0] byte_count_t;
+
+    /* Bytes of the source register below VLMAX with a fractional LMUL */
+    byte_count_t vlmax_bytes;
+
+    /* Sliding down, a source register past the group is 0, and so are the bytes at or above VLMAX of the
+     * source register with a fractional LMUL. Sliding up, the elements that come from below the group are
+     * not written (vslideup) or get the scalar (vslide1up) */
+    logic            lower_in_group, upper_in_group;
+    logic [VLEN-1:0] src_lower, src_upper;
+
+    /* The destination register: the low half of {upper, lower} shifted down by shift_i bytes */
+    logic [VLEN-1:0] slide_shifted;
+
+    /* The scalar goes to element 0 of the first destination register (vslide1up) or to the last element
+     * below vl, in the register where vl ends (vslide1down) */
+    logic [VLEN-1:0]        scalar_replicated;
+    logic                   scalar_in_reg;
+    logic [$clog2(VLEN):0]  scalar_index;
+    logic [VLEN-1:0]        result_slide;
+
     always_comb begin
-        unique case (vsew)
-            EW8: begin
-                for (int i = 0; i < (VLEN/8); i++) begin
-                    if (i < (vl-1)) begin
-                        if (i < (VLEN/8)-1) begin
-                            result_slide1down[(8*i)+:8] = first_operand[(8*(i+1))+:8];
-                        end
-                        else begin
-                            result_slide1down[(8*i)+:8] = '0;
-                        end
-                    end
-                    else if (i == (vl-1)) begin // last element
-                        if ( vl_next == 0
-                         || (vlmul == LMUL_1 && cycle_count == 1)
-                         || (vlmul == LMUL_2 && cycle_count == 2)
-                         || (vlmul == LMUL_4 && cycle_count == 4)
-                         || (vlmul == LMUL_8 && cycle_count == 8)
-                         ) begin
-                            result_slide1down[(8*i)+:8] = scalar_operand[7:0];
-                         end
-                         else begin
-                            result_slide1down[(8*i)+:8] = second_operand[7:0];
-                         end
-                    end
-                    else begin // tail
-                        result_slide1down[(8*i)+:8] = first_operand[(8*i)+:8];
-                    end
-                end
-            end
-            EW16: begin
-                for (int i = 0; i < (VLEN/16); i++) begin
-                    if (i < (vl-1)) begin
-                        if (i < (VLEN/16)-1) begin
-                            result_slide1down[(16*i)+:16] = first_operand[(16*(i+1))+:16];
-                        end
-                        else begin
-                            result_slide1down[(16*i)+:16] = '0;
-                        end
-                    end
-                    else if (i == (vl-1)) begin // last element
-                        if ( vl_next == 0
-                         || (vlmul == LMUL_1 && cycle_count == 1)
-                         || (vlmul == LMUL_2 && cycle_count == 2)
-                         || (vlmul == LMUL_4 && cycle_count == 4)
-                         || (vlmul == LMUL_8 && cycle_count == 8)) begin
-                            result_slide1down[(16*i)+:16] = scalar_operand[15:0];
-                         end
-                         else begin
-                            result_slide1down[(16*i)+:16] = second_operand[15:0];
-                         end
-                    end
-                    else begin // tail
-                        result_slide1down[(16*i)+:16] = first_operand[(16*i)+:16];
-                    end
-                end
-            end
-            default: begin
-                for (int i = 0; i < (VLEN/32); i++) begin
-                    if (i < (vl-1)) begin
-                        if (i < (VLEN/32)-1) begin
-                            result_slide1down[(32*i)+:32] = first_operand[(32*(i+1))+:32];
-                        end
-                        else begin
-                            result_slide1down[(32*i)+:32] = '0;
-                        end
-                    end
-                    else if (i == (vl-1)) begin // last element
-                        if ( vl_next == 0
-                         || (vlmul == LMUL_1 && cycle_count == 1)
-                         || (vlmul == LMUL_2 && cycle_count == 2)
-                         || (vlmul == LMUL_4 && cycle_count == 4)
-                         || (vlmul == LMUL_8 && cycle_count == 8)) begin
-                            result_slide1down[(32*i)+:32] = scalar_operand;
-                         end
-                         else begin
-                            result_slide1down[(32*i)+:32] = second_operand[31:0];
-                         end
-                    end
-                    else begin // tail
-                        result_slide1down[(32*i)+:32] = first_operand[(32*i)+:32];
-                    end
-                end
-            end
+        unique case (vlmul_i)
+            LMUL_1_2: vlmax_bytes = byte_count_t'(VLENB/2);
+            LMUL_1_4: vlmax_bytes = byte_count_t'(VLENB/4);
+            LMUL_1_8: vlmax_bytes = byte_count_t'(VLENB/8);
+            default:  vlmax_bytes = byte_count_t'(VLENB);
         endcase
     end
 
-    // *********************************
-    // Slide Up
-    // *********************************
-    logic [31:0] last_operand_r;
+    assign lower_in_group = ({3'b0, dest_reg_i} + {1'b0, offset_regs_i})        < {3'b0, regs_in_group(vlmul_i)};
+    assign upper_in_group = ({3'b0, dest_reg_i} + {1'b0, offset_regs_i} + 7'd1) < {3'b0, regs_in_group(vlmul_i)};
+
+    always_comb begin
+        src_lower = lower_i;
+        src_upper = upper_i;
+        if (!slide_up_i) begin
+            for (int b = 0; b < VLENB; b++)
+                if (!lower_in_group || b >= vlmax_bytes)
+                    src_lower[(8*b)+:8] = '0;
+            if (!upper_in_group)
+                src_upper = '0;
+        end
+    end
+
+    assign slide_shifted = VLEN'({src_upper, src_lower} >> {shift_i, 3'b000});
+
+    always_comb begin
+        unique case (vsew_i)
+            EW8:     scalar_replicated = {(VLENB)  {scalar_i[ 7:0]}};
+            EW16:    scalar_replicated = {(VLENB/2){scalar_i[15:0]}};
+            default: scalar_replicated = {(VLENB/4){scalar_i[31:0]}};
+        endcase
+    end
+
+    always_comb begin
+        if (slide_up_i) begin
+            scalar_in_reg = slide1_i && dest_reg_i == '0;
+            scalar_index  = '0;
+        end
+        else begin
+            scalar_in_reg = slide1_i && vl_next_i == '0;
+            scalar_index  = vl_i - 1;
+        end
+    end
+
+    always_comb begin
+        result_slide = slide_shifted;
+        for (int b = 0; b < VLENB; b++)
+            if (scalar_in_reg && (b >> vsew_i) == 32'(scalar_index))
+                result_slide[(8*b)+:8] = scalar_replicated[(8*b)+:8];
+    end
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n)
-            last_operand_r <= '0;
-        else if (!stall)
-            last_operand_r <= first_operand[VLEN-1-:32];
-    end
-
-    always_comb begin
-        unique case (vsew)
-            EW8: begin
-                for (int i = 0; i < (VLEN/8); i++) begin
-                    if (i == 0) begin // first element
-                        if (cycle_count == 1) begin
-                            result_slide1up[(8*i)+:8] = scalar_operand[7:0];
-                        end
-                        else begin
-                            result_slide1up[(8*i)+:8] = last_operand_r[7:0];
-                        end
-                    end
-                    else if (i < vl) begin
-                        result_slide1up[(8*i)+:8] = first_operand[(8*(i-1))+:8];
-                    end
-                    else begin // tail
-                        result_slide1up[(8*i)+:8] = first_operand[(8*i)+:8];
-                    end
-                end
-            end
-            EW16: begin
-                for (int i = 0; i < (VLEN/16); i++) begin
-                    if (i == 0) begin // first element
-                        if (cycle_count == 1) begin
-                            result_slide1up[(16*i)+:16] = scalar_operand[15:0];
-                        end
-                        else begin
-                            result_slide1up[(16*i)+:16] = last_operand_r[15:0];
-                        end
-                    end
-                    else if (i < vl) begin
-                        result_slide1up[(16*i)+:16] = first_operand[(16*(i-1))+:16];
-                    end
-                    else begin // tail
-                        result_slide1up[(16*i)+:16] = first_operand[(16*i)+:16];
-                    end
-                end
-            end
-            default: begin
-                for (int i = 0; i < (VLEN/32); i++) begin
-                    if (i == 0) begin // first element
-                        if (cycle_count == 1) begin
-                            result_slide1up[(32*i)+:32] = scalar_operand[31:0];
-                        end
-                        else begin
-                            result_slide1up[(32*i)+:32] = last_operand_r[31:0];
-                        end
-                    end
-                    else if (i < vl) begin
-                        result_slide1up[(32*i)+:32] = first_operand[(32*(i-1))+:32];
-                    end
-                    else begin // tail
-                        result_slide1up[(32*i)+:32] = first_operand[(32*i)+:32];
-                    end
-                end
-            end
-        endcase
-    end
-
-    // *********************************
-    // Result Demux
-    // *********************************
-        always_ff @(posedge clk or negedge reset_n) begin
-        if (!reset_n)
             result_o <= '0;
-        else if (vector_operation_i == VSLIDE1DOWN)
-            result_o <= result_slide1down;
         else
-            result_o <= result_slide1up;
+            result_o <= result_slide;
     end
 
 endmodule

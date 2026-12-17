@@ -38,7 +38,8 @@ module testbench
     localparam mul_e         MULEXT          = MUL_M;
     localparam atomic_e      AMOEXT          = AMO_A;
     localparam bit           COMPRESSED      = 1'b1;
-    localparam bit           USE_XOSVM       = 1'b0;
+    /* The XOSVM tests (app/.../vector-tests/xosvm) run with it set */
+    parameter  bit           USE_XOSVM       = 1'b0;
     localparam bit           USE_ZKNE        = 1'b0;
     localparam bit           USE_ZICOND      = 1'b0;
     localparam bit           USE_ZCB         = 1'b0;
@@ -60,11 +61,18 @@ module testbench
     parameter  bit           VLogicEnable          = 1'b1;
     parameter  bit           VMinMaxEnable         = 1'b1;
     parameter  bit           VMergeEnable          = 1'b1;
+    parameter  bit           VCarryEnable          = 1'b1;
     parameter  bit           VDivEnable            = 1'b1;
     parameter  bit           VRedLogicEnable       = 1'b1;
     parameter  bit           VRedMinMaxEnable      = 1'b1;
     parameter  bit           VRedSumEnable         = 1'b1;
-    parameter  bit           VMultiCycleReductions = 1'b0;
+    parameter  bit           VMaskBitsEnable       = 1'b1;
+    parameter  bit           VSlideEnable          = 1'b1;
+    parameter  bit           VGatherEnable         = 1'b1;
+    parameter  bit           VFixedPointEnable     = 1'b1;
+    parameter  bit           VIndexedMemEnable     = 1'b1;
+    parameter  bit           VSegmentEnable        = 1'b1;
+    parameter  bit           VMultiCycleReductions = 1'b1;
 
     parameter  int           BUS_WIDTH       = 32;
     localparam int           MEM_ADDR_BITS   = 28;
@@ -178,10 +186,17 @@ module testbench
         .VLogicEnable          (VLogicEnable         ),
         .VMinMaxEnable         (VMinMaxEnable        ),
         .VMergeEnable          (VMergeEnable         ),
+        .VCarryEnable          (VCarryEnable         ),
         .VDivEnable            (VDivEnable           ),
         .VRedLogicEnable       (VRedLogicEnable      ),
         .VRedMinMaxEnable      (VRedMinMaxEnable     ),
         .VRedSumEnable         (VRedSumEnable        ),
+        .VMaskBitsEnable       (VMaskBitsEnable      ),
+        .VSlideEnable          (VSlideEnable         ),
+        .VGatherEnable         (VGatherEnable        ),
+        .VFixedPointEnable     (VFixedPointEnable    ),
+        .VIndexedMemEnable     (VIndexedMemEnable    ),
+        .VSegmentEnable        (VSegmentEnable       ),
         .VMultiCycleReductions (VMultiCycleReductions)
     ) dut (
         .clk                    (clk),

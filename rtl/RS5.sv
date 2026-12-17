@@ -50,11 +50,18 @@ module RS5
     parameter bit           VLogicEnable          = 1'b1,
     parameter bit           VMinMaxEnable         = 1'b1,
     parameter bit           VMergeEnable          = 1'b1,
+    parameter bit           VCarryEnable          = 1'b1,
     parameter bit           VDivEnable            = 1'b1,
     parameter bit           VRedLogicEnable       = 1'b1,
     parameter bit           VRedMinMaxEnable      = 1'b1,
     parameter bit           VRedSumEnable         = 1'b1,
-    parameter bit           VMultiCycleReductions = 1'b0
+    parameter bit           VMaskBitsEnable       = 1'b1,
+    parameter bit           VSlideEnable          = 1'b1,
+    parameter bit           VGatherEnable         = 1'b1,
+    parameter bit           VFixedPointEnable     = 1'b1,
+    parameter bit           VIndexedMemEnable     = 1'b1,
+    parameter bit           VSegmentEnable        = 1'b1,
+    parameter bit           VMultiCycleReductions = 1'b1
 )
 (
     input  logic                    clk,
@@ -210,10 +217,17 @@ module RS5
         .VLogicEnable     (VLogicEnable    ),
         .VMinMaxEnable    (VMinMaxEnable   ),
         .VMergeEnable     (VMergeEnable    ),
+        .VCarryEnable     (VCarryEnable    ),
         .VDivEnable       (VDivEnable      ),
         .VRedLogicEnable  (VRedLogicEnable ),
         .VRedMinMaxEnable (VRedMinMaxEnable),
-        .VRedSumEnable    (VRedSumEnable   )
+        .VRedSumEnable    (VRedSumEnable   ),
+        .VMaskBitsEnable  (VMaskBitsEnable ),
+        .VSlideEnable     (VSlideEnable    ),
+        .VGatherEnable    (VGatherEnable   ),
+        .VFixedPointEnable(VFixedPointEnable),
+        .VIndexedMemEnable(VIndexedMemEnable),
+        .VSegmentEnable   (VSegmentEnable   )
     ) decoder1 (
         .clk                        (clk                          ),
         .reset_n                    (reset_n                      ),
@@ -309,9 +323,11 @@ module RS5
     logic                  interrupt_pending, csr_read_enable, csr_write_enable;
     logic                  RAISE_EXCEPTION, MACHINE_RETURN;
     logic           [31:0] csr_data_to_write, csr_data_read;
-    logic           [31:0] mepc, mtvec, vtype, vlen, pc_irq, pc_exc;
+    logic           [31:0] mepc, mtvec, vtype, vl_csr, pc_irq, pc_exc;
     logic            [1:0] mstatus_vs;
     logic                  vstart_nonzero, vector_dirty;
+    logic [1:0]            vxrm;
+    logic                  vxsat_set;
 
     logic                   mem_enable;
     logic            [31:0] mem_address_exec;
@@ -338,13 +354,19 @@ module RS5
         .LLEN         (LLEN        ),
         .BUS_WIDTH    (BUS_WIDTH   ),
         .BRANCHPRED   (BRANCHPRED  ),
-        .VLogicEnable          (VLogicEnable         ),
         .VMinMaxEnable         (VMinMaxEnable        ),
         .VMergeEnable          (VMergeEnable         ),
+        .VCarryEnable          (VCarryEnable         ),
         .VDivEnable            (VDivEnable           ),
         .VRedLogicEnable       (VRedLogicEnable      ),
         .VRedMinMaxEnable      (VRedMinMaxEnable     ),
         .VRedSumEnable         (VRedSumEnable        ),
+        .VMaskBitsEnable       (VMaskBitsEnable      ),
+        .VSlideEnable          (VSlideEnable         ),
+        .VGatherEnable         (VGatherEnable        ),
+        .VFixedPointEnable     (VFixedPointEnable    ),
+        .VIndexedMemEnable     (VIndexedMemEnable    ),
+        .VSegmentEnable        (VSegmentEnable       ),
         .VMultiCycleReductions (VMultiCycleReductions)
     ) execute1 (
         .clk                     (clk                          ),
@@ -381,10 +403,12 @@ module RS5
         .mtvec_i                 (mtvec                        ),
         .mepc_i                  (mepc                         ),
         .vtype_o                 (vtype                        ),
-        .vlen_o                  (vlen                         ),
+        .vl_csr_o                (vl_csr                       ),
         .mstatus_vs_i            (mstatus_vs                   ),
         .vstart_nonzero_i        (vstart_nonzero               ),
+        .vxrm_i                  (vxrm                         ),
         .vector_dirty_o          (vector_dirty                 ),
+        .vxsat_set_o             (vxsat_set                    ),
         .pc_irq_o                (pc_irq                       ),
         .pc_exc_o                (pc_exc                       ),
         
@@ -516,10 +540,12 @@ module RS5
         .stall                      (stall),
         .hold                       (hold),
         .vtype_i                    (vtype),
-        .vlen_i                     (vlen),
+        .vl_csr_i                   (vl_csr),
         .vector_dirty_i             (vector_dirty),
         .mstatus_vs_o               (mstatus_vs),
         .vstart_nonzero_o           (vstart_nonzero),
+        .vxrm_o                     (vxrm),
+        .vxsat_set_i                (vxsat_set),
         .raise_exception_i          (RAISE_EXCEPTION),
         .machine_return_i           (MACHINE_RETURN),
         .exception_code_i           (Exception_Code),

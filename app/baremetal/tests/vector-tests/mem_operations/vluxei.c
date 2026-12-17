@@ -57,15 +57,15 @@ void TEST_CASE1(void) {
 
 // EEW Destination > EEW indexes
 void TEST_CASE2(void) {
-  // VSET(2, e16, m1);
-  // VLOAD_8(v2, 2, 30);
-  // asm volatile("vluxei8.v v1, (%0), v2" ::"r"(&ALIGNED_I16[0]));
-  // VCMP_U16(5, v1, 0xbbd3, 0x1989);
+  VSET(2, e16, m1);
+  VLOAD_8(v2, 2, 30);
+  asm volatile("vluxei8.v v1, (%0), v2" ::"r"(&ALIGNED_I16[0]));
+  VCMP_U16(5, v1, 0xbbd3, 0x1989);
 
-  // VSET(2, e32, m1);
-  // VLOAD_16(v2, 4, 60);
-  // asm volatile("vluxei16.v v1, (%0), v2" ::"r"(&ALIGNED_I32[0]));
-  // VCMP_U32(6, v1, 0xf9aa71f0, 0x89139848);
+  VSET(2, e32, m1);
+  VLOAD_16(v2, 4, 60);
+  asm volatile("vluxei16.v v1, (%0), v2" ::"r"(&ALIGNED_I32[0]));
+  VCMP_U32(6, v1, 0xf9aa71f0, 0x89139848);
 
   // VSET(2, e64, m1);
   // VLOAD_32(v2, 8, 120);
@@ -75,15 +75,15 @@ void TEST_CASE2(void) {
 
 // EEW Destination < EEW indexes
 void TEST_CASE3(void) {
-  // VSET(2, e8, m1);
-  // VLOAD_16(v2, 1, 15);
-  // asm volatile("vluxei16.v v1, (%0), v2" ::"r"(&ALIGNED_I8[0]));
-  // VCMP_U8(8, v1, 0xd3, 0x89);
+  VSET(2, e8, m1);
+  VLOAD_16(v2, 1, 15);
+  asm volatile("vluxei16.v v1, (%0), v2" ::"r"(&ALIGNED_I8[0]));
+  VCMP_U8(8, v1, 0xd3, 0x89);
 
-  // VSET(2, e16, m1);
-  // VLOAD_32(v2, 2, 30);
-  // asm volatile("vluxei32.v v1, (%0), v2" ::"r"(&ALIGNED_I16[0]));
-  // VCMP_U16(9, v1, 0xbbd3, 0x1989);
+  VSET(2, e16, m1);
+  VLOAD_32(v2, 2, 30);
+  asm volatile("vluxei32.v v1, (%0), v2" ::"r"(&ALIGNED_I16[0]));
+  VCMP_U16(9, v1, 0xbbd3, 0x1989);
 
   // VSET(2, e32, m1);
   // VLOAD_64(v2, 4, 60);
