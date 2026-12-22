@@ -21,7 +21,7 @@ module RS5_FPGA_Platform_KRIA_Core
     parameter bit           FORWARDING        = 1'b1,
     parameter int           IQUEUE_SIZE       = 2,
     parameter int           VLEN              = 64,
-    parameter int           CLKS_PER_BIT_UART = 868
+    parameter int           CLKS_PER_BIT_UART = 1736  // 200 MHz at 115200 baud, overridden by RS5_KRIA_TOP
 )
 (
     input  logic       clk,
