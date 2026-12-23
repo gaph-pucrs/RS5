@@ -31,6 +31,9 @@
 #define VSIZE 4096
 
 int32_t dotp_v32b(int32_t *a, int32_t *b, uint32_t avl) {
+  if (avl == 0)
+    return 0;
+
   size_t orig_avl = avl;
   size_t vl;
   __asm__ volatile("vsetvli %0, %1, e32, m8, ta, ma" : "=r"(vl) : "r"(avl));
@@ -44,7 +47,7 @@ int32_t dotp_v32b(int32_t *a, int32_t *b, uint32_t avl) {
   __asm__ volatile("vmv.s.x v0, zero");
   // Stripmine and accumulate a partial reduced vector
   for (; avl > 0; avl -= vl) {
-    __asm__ volatile("vsetvli %0, %1, e32, m8, ta, ma" : "=r"(vl) : "r"(avl));
+    __asm__ volatile("vsetvli %0, %1, e32, m8, tu, ma" : "=r"(vl) : "r"(avl));
     // Load chunk a and b
     __asm__ volatile("vle32.v v8,  (%0)" ::"r"(a_));
     __asm__ volatile("vle32.v v16, (%0)" ::"r"(b_));
@@ -60,6 +63,7 @@ int32_t dotp_v32b(int32_t *a, int32_t *b, uint32_t avl) {
   }
 
   // Reduce and return
+  __asm__ volatile("vsetvli zero, %0, e32, m8, ta, ma" : : "r"(orig_avl));
   __asm__ volatile("vredsum.vs v0, v24, v0");
   __asm__ volatile("vmv.x.s %0, v0" : "=r"(red));
 
@@ -67,6 +71,8 @@ int32_t dotp_v32b(int32_t *a, int32_t *b, uint32_t avl) {
 }
 
 int16_t dotp_v16b(int16_t *a, int16_t *b, uint32_t avl) {
+  if (avl == 0)
+    return 0;
 
   size_t orig_avl = avl;
   size_t vl;
@@ -81,7 +87,7 @@ int16_t dotp_v16b(int16_t *a, int16_t *b, uint32_t avl) {
   __asm__ volatile("vmv.s.x v0, zero");
   // Stripmine and accumulate a partial reduced vector
   for (; avl > 0; avl -= vl) {
-    __asm__ volatile("vsetvli %0, %1, e16, m8, ta, ma" : "=r"(vl) : "r"(avl));
+    __asm__ volatile("vsetvli %0, %1, e16, m8, tu, ma" : "=r"(vl) : "r"(avl));
     // Load chunk a and b
     __asm__ volatile("vle16.v v8,  (%0)" ::"r"(a_));
     __asm__ volatile("vle16.v v16, (%0)" ::"r"(b_));
@@ -97,6 +103,7 @@ int16_t dotp_v16b(int16_t *a, int16_t *b, uint32_t avl) {
   }
 
   // Reduce and return
+  __asm__ volatile("vsetvli zero, %0, e16, m8, ta, ma" : : "r"(orig_avl));
   __asm__ volatile("vredsum.vs v0, v24, v0");
   __asm__ volatile("vmv.x.s %0, v0" : "=r"(red));
 
@@ -104,6 +111,9 @@ int16_t dotp_v16b(int16_t *a, int16_t *b, uint32_t avl) {
 }
 
 int8_t dotp_v8b(int8_t *a, int8_t *b, uint32_t avl) {
+  if (avl == 0)
+    return 0;
+
   size_t orig_avl = avl;
   size_t vl;
   __asm__ volatile("vsetvli %0, %1, e8, m8, ta, ma" : "=r"(vl) : "r"(avl));
@@ -117,7 +127,7 @@ int8_t dotp_v8b(int8_t *a, int8_t *b, uint32_t avl) {
   __asm__ volatile("vmv.s.x v0, zero");
   // Stripmine and accumulate a partial reduced vector
   for (; avl > 0; avl -= vl) {
-    __asm__ volatile("vsetvli %0, %1, e8, m8, ta, ma" : "=r"(vl) : "r"(avl));
+    __asm__ volatile("vsetvli %0, %1, e8, m8, tu, ma" : "=r"(vl) : "r"(avl));
     // Load chunk a and b
     __asm__ volatile("vle8.v v8,  (%0)" ::"r"(a_));
     __asm__ volatile("vle8.v v16, (%0)" ::"r"(b_));
@@ -133,6 +143,7 @@ int8_t dotp_v8b(int8_t *a, int8_t *b, uint32_t avl) {
   }
 
   // Reduce and return
+  __asm__ volatile("vsetvli zero, %0, e8, m8, ta, ma" : : "r"(orig_avl));
   __asm__ volatile("vredsum.vs v0, v24, v0");
   __asm__ volatile("vmv.x.s %0, v0" : "=r"(red));
 
